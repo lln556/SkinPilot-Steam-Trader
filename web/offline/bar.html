@@ -1,0 +1,16 @@
+<header id="preview-bar" aria-label="离线演示">
+  <strong>
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 2 3.5 5v6c0 5.7 4.8 9.2 8.5 11 3.7-1.8 8.5-5.3 8.5-11V5z"/><path d="m8 12 3 3 5-6"/>
+    </svg>离线预览
+  </strong>
+  <span>仅示例数据<span class="preview-wide"> · 不连接交易平台，不保存更改</span></span>
+  <label for="preview-scene" class="preview-wide">切换场景</label>
+  <select id="preview-scene" aria-label="切换演示场景">
+    <option value="scan">自动扫描</option>
+    <option value="preflight">扣款资格不明</option>
+    <option value="checkout">原单待核对</option>
+    <option value="legacy">历史预算待核</option>
+    <option value="paused">已手动停止</option>
+  </select>
+</header>

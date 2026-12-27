@@ -1,0 +1,31 @@
+/* This sheet is bundled only in the disconnected workspace. */
+body { display: flex; flex-direction: column; }
+.app-container { height: auto; min-height: 0; flex: 1; }
+#preview-bar {
+  display: flex; align-items: center; flex: none; gap: 14px;
+  padding: 7px clamp(14px, 2.2vw, 32px);
+  background: #123836; color: #cbede6;
+  font-size: 13px; line-height: 1.4; border-bottom: 1px solid #396460;
+}
+#preview-bar strong { display: flex; align-items: center; gap: 7px; color: #92f7d7; font-weight: 680; }
+#preview-bar label { margin-left: auto; }
+#preview-scene {
+  flex: 0 1 auto; min-width: 0; width: auto; max-width: 45%;
+  height: 34px; margin: 0; padding: 0 10px;
+  background: #204b48; border: 1px solid #55847c; border-radius: 7px;
+  color: #f0fffb; color-scheme: dark; cursor: pointer; font-size: 13px;
+}
+#preview-scene:focus-visible { outline-color: #92f7d7; outline-offset: 2px; }
+#btn-start::before, #btn-stop::before { content: "模拟"; width: auto; height: auto; background: none; }
+#btn-start svg { display: none; }
+#btn-start, #btn-stop { gap: 0; }
+@media (max-width: 650px) {
+  #preview-bar { gap: 8px; padding: 5px 10px; font-size: 12px; }
+  #preview-bar strong { gap: 4px; }
+  #preview-bar .preview-wide { display: none; }
+  #preview-scene { height: 36px; margin-left: auto; padding: 0 4px; font-size: 12px; }
+}
+@media (max-width: 359px) {
+  #preview-bar strong svg { display: none; }
+  #preview-bar { gap: 5px; }
+}

@@ -1,0 +1,2371 @@
+let strategiesState = {
+  loaded: false,
+  runtime: null,
+  effectiveContext: null,
+  saving: false,
+  view: "buy",
+  strategies: [],
+  templates: [],
+  modules: [],
+  active: { buy: "", sell: "" },
+  limits: { buy: 22, sell: 14 },
+  availableData: {},
+  selectedId: "",
+  draft: null,
+  draftSnapshot: "",
+  selectedStep: 0,
+  draftsByKey: {},
+  selectedByType: { buy: "", sell: "" },
+  expandedGroups: { filter: true, price: false, risk: false, execute: true },
+};
+
+const STRATEGY_RULE_GROUPS = [
+  { key: "filter", label: "筛选", desc: "候选范围、排除词与基础校验" },
+  { key: "price", label: "价格", desc: "实时报价、参考售价、入场估算与卖压" },
+  { key: "risk", label: "风控", desc: "历史行情稳定性、数量与持仓限制" },
+  { key: "execute", label: "执行", desc: "本次预算边界与下单/上架动作" },
+];
+
+function ensureStrategySummaryStylesheet() {
+  if (typeof document === "undefined" || !document.head) return;
+  if (document.querySelector('link[href*="strategy-summary.css"],style[data-source="css/strategy-summary.css"]')) return;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = "/css/strategy-summary.css?v=1";
+  document.head.appendChild(link);
+}
+
+let strategyDragState = null;
+let strategySuppressClickUntil = 0;
+
+const STRATEGY_BUY_FIXED_MODULES = [
+  "buy.steamdt_top_n",
+  "buy.basic_candidate_filter",
+  "buy.buff_realtime_price",
+  "buy.steam_sell_depth",
+  "guard.target_balance",
+  "action.buff_lock_pay",
+];
+
+const STRATEGY_SELL_LIST_FIXED_MODULES = [
+  "sell.sellable_inventory_filter",
+  "guard.max_listings_per_item",
+  "action.steam_list",
+];
+
+const STRATEGY_SELL_PRICING_CORE_MODULES = [
+  "pricing.steam_wall_price",
+  "pricing.steam_wall_gap",
+];
+
+const STRATEGY_SELL_DEFAULT_PRICING_MODULE = "pricing.steam_wall_price";
+
+function isStrategyConsole() {
+  return typeof document !== "undefined" && document.documentElement?.hasAttribute?.("data-console");
+}
+
+function strategyClone(v) {
+  if (v === undefined) return undefined;
+  return structuredClone(v);
+}
+
+function strategyModulesById() {
+  return new Map((strategiesState.modules || []).map((m) => [m.id, m]));
+}
+
+function strategyById(id) {
+  return (strategiesState.strategies || []).find((s) => s.id === id) || null;
+}
+
+function strategyKeyOf(strategy) {
+  return strategy?.id || strategy?._local_id || "";
+}
+
+function strategyLocalDraft() {
+  const draft = strategiesState.draft;
+  if (draft && !draft.id && draft._local_id) return draft;
+  const entries = Object.values(strategiesState.draftsByKey || {});
+  const found = entries.find((entry) => entry?.draft && !entry.draft.id && entry.draft._local_id && entry.draft.strategy_type === strategiesState.view);
+  return found ? found.draft : null;
+}
+
+function strategyLocalDraftsForType(type) {
+  return Object.values(strategiesState.draftsByKey || {})
+    .map((entry) => entry?.draft)
+    .filter((draft) => draft && !draft.id && draft._local_id && draft.strategy_type === type);
+}
+
+function strategySyncActiveDraftToStore() {
+  const draft = strategiesState.draft;
+  if (!draft) return;
+  const key = strategyKeyOf(draft);
+  if (!key) return;
+  strategiesState.draftsByKey[key] = {
+    draft,
+    snapshot: strategiesState.draftSnapshot,
+    selectedStep: strategiesState.selectedStep,
+  };
+  if (draft.strategy_type === "buy" || draft.strategy_type === "sell") {
+    strategiesState.selectedByType[draft.strategy_type] = key;
+  }
+}
+
+function strategyEntryHasUnsavedChanges(entry) {
+  if (!entry?.draft) return false;
+  if (!entry.draft.id && entry.draft._local_id) return true;
+  return strategyDraftSignature(entry.draft) !== entry.snapshot;
+}
+
+function strategyKeyHasUnsavedChanges(key) {
+  if (!key) return false;
+  if (key === strategyKeyOf(strategiesState.draft)) return strategyHasUnsavedChanges();
+  return strategyEntryHasUnsavedChanges(strategiesState.draftsByKey[key]);
+}
+
+function strategyLocalDraftId(type) {
+  return `draft.${type}.${Date.now()}.${Math.random().toString(16).slice(2)}`;
+}
+
+function strategyStepLimit(type = strategiesState.draft?.strategy_type || strategiesState.view) {
+  const value = Number(strategiesState.limits?.[type]);
+  if (Number.isFinite(value) && value > 0) return value;
+  return type === "sell" ? 14 : 22;
+}
+
+function strategyModuleName(moduleId) {
+  const mod = strategyModulesById().get(moduleId);
+  return mod?.name || moduleId;
+}
+
+function strategyEnabledModuleIds(excludeIndex = -1) {
+  return new Set((strategiesState.draft?.steps || [])
+    .filter((step, idx) => idx !== excludeIndex && step.enabled !== false)
+    .map((step) => step.module_id));
+}
+
+function strategyModuleCount(moduleId, excludeIndex = -1) {
+  return (strategiesState.draft?.steps || [])
+    .filter((step, idx) => idx !== excludeIndex && step.module_id === moduleId)
+    .length;
+}
+
+function strategyIsSellPricingCore(moduleId) {
+  return STRATEGY_SELL_PRICING_CORE_MODULES.includes(moduleId);
+}
+
+function strategyPricingReplacementIndexes(mod, options = {}) {
+  const draft = strategiesState.draft;
+  if (!options.allowPricingReplacement || !draft || draft.strategy_type !== "sell" || !strategyIsSellPricingCore(mod?.id)) {
+    return [];
+  }
+  const conflicts = new Set([
+    ...(mod.conflicts || []),
+    ...STRATEGY_SELL_PRICING_CORE_MODULES.filter((moduleId) => moduleId !== mod.id),
+  ]);
+  return (draft.steps || [])
+    .map((step, idx) => ({ step, idx }))
+    .filter(({ step }) => step.module_id !== mod.id && conflicts.has(step.module_id))
+    .map(({ idx }) => idx);
+}
+
+function strategyModuleAddStatus(mod, options = {}) {
+  const draft = strategiesState.draft;
+  if (!draft || draft.origin === "system") return { ok: false, reason: "系统预设结构只读；参数可直接编辑，改结构请先复制" };
+  if (mod?.origin === "user" && (mod.module_kind !== "declarative" || mod.enabled === false)) {
+    return { ok: false, reason: "外部代码模块仅登记展示，不能加入启用链" };
+  }
+  const steps = draft.steps || [];
+  const ignoreIndex = Number.isInteger(options.ignoreIndex) ? options.ignoreIndex : -1;
+  const isExistingStep = !!options.existing;
+  const replacementIndexes = isExistingStep ? [] : strategyPricingReplacementIndexes(mod, options);
+  const replacementSet = new Set(replacementIndexes);
+  const limit = strategyStepLimit(draft.strategy_type);
+  const stepCount = steps.filter((_, idx) => idx !== ignoreIndex && !replacementSet.has(idx)).length;
+  if (!isExistingStep && stepCount >= limit) {
+    return { ok: false, reason: `当前策略最多 ${limit} 个模块` };
+  }
+  const rawMaxInstances = Number(mod?.max_instances || 1);
+  const maxInstances = Number.isFinite(rawMaxInstances) && rawMaxInstances > 0 ? rawMaxInstances : 1;
+  const count = steps
+    .filter((step, idx) => idx !== ignoreIndex && !replacementSet.has(idx) && step.module_id === mod.id)
+    .length;
+  if (!isExistingStep && count >= maxInstances) {
+    return { ok: false, reason: maxInstances === 1 ? "该模块已添加" : `该模块最多 ${maxInstances} 个` };
+  }
+  const enabledIds = new Set(steps
+    .filter((step, idx) => idx !== ignoreIndex && !replacementSet.has(idx) && step.enabled !== false)
+    .map((step) => step.module_id));
+  const modules = strategyModulesById();
+  const conflicts = new Set(mod?.conflicts || []);
+  for (const enabledId of enabledIds) {
+    const other = modules.get(enabledId) || {};
+    if (conflicts.has(enabledId) || (other.conflicts || []).includes(mod.id)) {
+      return { ok: false, reason: `与「${strategyModuleName(enabledId)}」互斥` };
+    }
+  }
+  return {
+    ok: true,
+    reason: "",
+    replacementIndexes,
+    replacementHint: replacementIndexes.length
+      ? `将替换：${replacementIndexes.map((idx) => strategyModuleName(steps[idx]?.module_id)).join("、")}`
+      : "",
+  };
+}
+
+function strategyModuleDependencyHint(mod) {
+  const enabledIds = strategyEnabledModuleIds();
+  const missing = [];
+  (mod?.requires || []).forEach((moduleId) => {
+    if (!enabledIds.has(moduleId)) missing.push(strategyModuleName(moduleId));
+  });
+  (mod?.requires_any || []).forEach((group) => {
+    if (Array.isArray(group) && group.length && !group.some((moduleId) => enabledIds.has(moduleId))) {
+      missing.push(group.map(strategyModuleName).join(" / "));
+    }
+  });
+  return missing.length ? `需要：${missing.join("；")}` : "";
+}
+
+function strategyStep(moduleId, enabled = true) {
+  return { module_id: moduleId, enabled, params: defaultParamsForModule(moduleId) };
+}
+
+function strategyBlankSteps(type) {
+  if (type === "sell") {
+    return [
+      strategyStep("sell.sellable_inventory_filter"),
+      strategyStep("guard.max_listings_per_item"),
+      strategyStep(STRATEGY_SELL_DEFAULT_PRICING_MODULE),
+      strategyStep("action.steam_list"),
+    ];
+  }
+  return STRATEGY_BUY_FIXED_MODULES.map((moduleId) => strategyStep(moduleId));
+}
+
+function strategyEnabledIdsForDraft(draft = strategiesState.draft) {
+  return new Set((draft?.steps || [])
+    .filter((step) => step.enabled !== false)
+    .map((step) => step.module_id));
+}
+
+function strategyMergeDefaultParams(step) {
+  const out = strategyClone(step || {});
+  out.params = { ...defaultParamsForModule(out.module_id), ...(out.params || {}) };
+  out.enabled = true;
+  return out;
+}
+
+function strategyTakeStep(steps, moduleId, usedIndexes) {
+  const idx = steps.findIndex((step, index) => !usedIndexes.has(index) && step.module_id === moduleId);
+  if (idx >= 0) {
+    usedIndexes.add(idx);
+    return strategyMergeDefaultParams(steps[idx]);
+  }
+  return strategyStep(moduleId);
+}
+
+function strategyEnsureRequiredSteps(draft = strategiesState.draft) {
+  // A stored strategy may predate the editor's mandatory-step order.
+  // Viewing it must not move steps, inject defaults or create an unsaved draft.
+  if (!draft || draft.origin === "system" || isStrategyConsole()) return false;
+  const original = JSON.stringify(draft.steps || []);
+  const steps = Array.isArray(draft.steps) ? draft.steps : [];
+  const used = new Set();
+
+  if (draft.strategy_type === "buy") {
+    const headIds = [
+      "buy.steamdt_top_n",
+      "buy.basic_candidate_filter",
+      "buy.buff_realtime_price",
+      "buy.steam_sell_depth",
+    ];
+    const tailIds = ["guard.target_balance", "action.buff_lock_pay"];
+    const fixedIds = new Set([...headIds, ...tailIds]);
+    const head = headIds.map((moduleId) => strategyTakeStep(steps, moduleId, used));
+    const tail = tailIds.map((moduleId) => strategyTakeStep(steps, moduleId, used));
+    const middle = steps
+      .filter((step, idx) => !used.has(idx) && !fixedIds.has(step.module_id))
+      .map((step) => strategyClone(step));
+    const maxMiddle = Math.max(0, strategyStepLimit(draft.strategy_type) - head.length - tail.length);
+    draft.steps = [...head, ...middle.slice(0, maxMiddle), ...tail];
+  } else {
+    const enabledIds = strategyEnabledIdsForDraft(draft);
+    const hasPause = enabledIds.has("action.pause_auto_sell");
+    const hasList = enabledIds.has("action.steam_list");
+    if (hasPause && !hasList) {
+      const pause = strategyTakeStep(steps, "action.pause_auto_sell", used);
+      const middle = steps
+        .filter((step, idx) => !used.has(idx) && step.module_id !== "action.steam_list")
+        .map((step) => strategyClone(step));
+      const maxMiddle = Math.max(0, strategyStepLimit(draft.strategy_type) - 1);
+      draft.steps = [...middle.slice(0, maxMiddle), pause];
+    } else {
+      const pricingId = (steps.find((step) => step.enabled !== false && strategyIsSellPricingCore(step.module_id)) || {})
+        .module_id || STRATEGY_SELL_DEFAULT_PRICING_MODULE;
+      const pricingConflicts = new Set(pricingId === "pricing.steam_wall_gap"
+        ? ["pricing.steam_wall_price", "pricing.price_offset"]
+        : ["pricing.steam_wall_gap"]);
+      const fixedIds = new Set([
+        "sell.sellable_inventory_filter",
+        "guard.max_listings_per_item",
+        "action.steam_list",
+      ]);
+      const head = [
+        strategyTakeStep(steps, "sell.sellable_inventory_filter", used),
+        strategyTakeStep(steps, "guard.max_listings_per_item", used),
+      ];
+      const action = strategyTakeStep(steps, "action.steam_list", used);
+      const middle = steps
+        .filter((step, idx) => {
+          if (used.has(idx) || fixedIds.has(step.module_id) || step.module_id === "action.pause_auto_sell") return false;
+          if (pricingConflicts.has(step.module_id)) return false;
+          if (strategyIsSellPricingCore(step.module_id) && step.module_id !== pricingId) return false;
+          return true;
+        })
+        .map((step) => strategyClone(step));
+      if (!middle.some((step) => step.module_id === pricingId && step.enabled !== false)) {
+        middle.unshift(strategyStep(pricingId));
+      }
+      const pricingIndex = middle.findIndex((step) => step.module_id === pricingId);
+      const offsetIndex = middle.findIndex((step) => step.module_id === "pricing.price_offset");
+      if (pricingIndex >= 0 && offsetIndex >= 0 && offsetIndex < pricingIndex) {
+        const [offset] = middle.splice(offsetIndex, 1);
+        const nextPricingIndex = middle.findIndex((step) => step.module_id === pricingId);
+        middle.splice(nextPricingIndex + 1, 0, offset);
+      }
+      const maxMiddle = Math.max(0, strategyStepLimit(draft.strategy_type) - head.length - 1);
+      draft.steps = [...head, ...middle.slice(0, maxMiddle), action];
+    }
+  }
+
+  strategiesState.selectedStep = Math.max(0, Math.min(strategiesState.selectedStep, draft.steps.length - 1));
+  return JSON.stringify(draft.steps || []) !== original;
+}
+
+function isStrategyStepFixed(step, draft = strategiesState.draft) {
+  if (!step || !draft || draft.origin === "system") return false;
+  const moduleId = step.module_id;
+  const enabledIds = strategyEnabledIdsForDraft(draft);
+  if (draft.strategy_type === "buy") {
+    return STRATEGY_BUY_FIXED_MODULES.includes(moduleId);
+  }
+  if (enabledIds.has("action.steam_list")) {
+    return moduleId === "sell.sellable_inventory_filter"
+      || moduleId === "guard.max_listings_per_item"
+      || moduleId === "action.steam_list";
+  }
+  if (moduleId === "action.pause_auto_sell") return true;
+  return false;
+}
+
+function strategyHasListingAction(draft = strategiesState.draft) {
+  return !!(draft?.steps || []).some((step) => step.module_id === "action.steam_list" && step.enabled !== false);
+}
+
+function strategyIsLastEnabledPricingCore(idx, draft = strategiesState.draft) {
+  const steps = draft?.steps || [];
+  const step = steps[idx];
+  if (!step || draft?.strategy_type !== "sell" || !strategyIsSellPricingCore(step.module_id) || step.enabled === false) {
+    return false;
+  }
+  if (!strategyHasListingAction(draft)) return false;
+  return steps.filter((item) => strategyIsSellPricingCore(item.module_id) && item.enabled !== false).length <= 1;
+}
+
+function strategyDefaultInsertIndex(draft = strategiesState.draft) {
+  const steps = draft?.steps || [];
+  const terminalIds = draft?.strategy_type === "buy"
+    ? ["guard.target_balance", "action.buff_lock_pay"]
+    : ["action.steam_list", "action.pause_auto_sell"];
+  const idx = steps.findIndex((step) => terminalIds.includes(step.module_id));
+  return idx >= 0 ? idx : steps.length;
+}
+
+function strategyCanMoveStep(fromIndex, insertIndex) {
+  const steps = strategiesState.draft?.steps || [];
+  const step = steps[fromIndex];
+  if (!step || isStrategyStepFixed(step)) return false;
+  const normalizedInsert = Math.max(0, Math.min(insertIndex, steps.length));
+  if (normalizedInsert === fromIndex || normalizedInsert === fromIndex + 1) return true;
+  if (normalizedInsert > fromIndex) {
+    for (let i = fromIndex + 1; i < normalizedInsert; i += 1) {
+      if (isStrategyStepFixed(steps[i])) return false;
+    }
+  } else {
+    for (let i = normalizedInsert; i < fromIndex; i += 1) {
+      if (isStrategyStepFixed(steps[i])) return false;
+    }
+  }
+  return true;
+}
+
+function strategyReorderStep(fromIndex, targetIndex, dropAfter = false) {
+  const steps = strategiesState.draft?.steps || [];
+  if (fromIndex < 0 || fromIndex >= steps.length) return false;
+  const targetStep = steps[targetIndex];
+  if (!targetStep || isStrategyStepFixed(targetStep)) return false;
+  return strategyMoveStepToInsertIndex(fromIndex, targetIndex + (dropAfter ? 1 : 0));
+}
+
+function strategyMoveStepToInsertIndex(fromIndex, insertIndex) {
+  const steps = strategiesState.draft?.steps || [];
+  if (fromIndex < 0 || fromIndex >= steps.length) return false;
+  let normalizedInsert = Math.max(0, Math.min(insertIndex, steps.length));
+  if (!strategyCanMoveStep(fromIndex, normalizedInsert)) return false;
+  if (normalizedInsert === fromIndex || normalizedInsert === fromIndex + 1) {
+    strategiesState.selectedStep = fromIndex;
+    return true;
+  }
+  const [item] = steps.splice(fromIndex, 1);
+  if (normalizedInsert > fromIndex) normalizedInsert -= 1;
+  steps.splice(normalizedInsert, 0, item);
+  strategiesState.selectedStep = normalizedInsert;
+  return true;
+}
+
+function strategyViewTitle() {
+  return strategiesState.view === "sell" ? "出售策略" : "购入策略";
+}
+
+function strategyDraftComparable(draft = strategiesState.draft) {
+  if (!draft) return null;
+  const out = strategyClone(draft);
+  delete out._local_id;
+  delete out.created_at;
+  delete out.updated_at;
+  delete out.imported;
+  return out;
+}
+
+function strategyDraftSignature(draft = strategiesState.draft) {
+  return JSON.stringify(strategyDraftComparable(draft));
+}
+
+function strategyMarkDraftSnapshot() {
+  strategiesState.draftSnapshot = strategyDraftSignature(strategiesState.draft);
+}
+
+function strategyHasUnsavedChanges() {
+  const draft = strategiesState.draft;
+  if (!draft) return false;
+  if (!draft.id && draft._local_id) return true;
+  return strategyDraftSignature(draft) !== strategiesState.draftSnapshot;
+}
+
+function strategyAnyUnsavedChanges() {
+  if (strategyHasUnsavedChanges()) return true;
+  return Object.values(strategiesState.draftsByKey || {}).some(strategyEntryHasUnsavedChanges);
+}
+
+function strategyDiscardDraftChanges() {
+  const draft = strategiesState.draft;
+  if (!draft) return;
+  const key = strategyKeyOf(draft);
+  if (!draft.id && draft._local_id) {
+    delete strategiesState.draftsByKey[key];
+    strategiesState.draft = null;
+    const fallbackId = strategiesState.active[draft.strategy_type] || strategiesState.active[strategiesState.view] || "";
+    strategiesState.selectedId = fallbackId;
+    if (draft.strategy_type === "buy" || draft.strategy_type === "sell") {
+      strategiesState.selectedByType[draft.strategy_type] = fallbackId;
+    }
+    selectStrategyDraft(fallbackId, false);
+    return;
+  }
+  const saved = draft.id ? strategyById(draft.id) : null;
+  if (saved) {
+    const clean = strategyClone(saved);
+    const cleanSnapshot = strategyDraftSignature(clean);
+    strategyEnsureRequiredSteps(clean);
+    strategiesState.draft = clean;
+    strategiesState.selectedId = saved.id;
+    strategiesState.draftSnapshot = cleanSnapshot;
+    strategiesState.draftsByKey[saved.id] = {
+      draft: clean,
+      snapshot: cleanSnapshot,
+      selectedStep: strategiesState.selectedStep,
+    };
+  }
+}
+
+async function strategyConfirmLeave() {
+  if (!strategyAnyUnsavedChanges()) return true;
+  const choice = await appModal({
+    title: "保存策略改动？",
+    message: "当前策略有未保存改动。离开前可以保存，或放弃本次编辑继续切换页面。",
+    width: "500px",
+    actions: [
+      { label: "继续编辑", value: "cancel", kind: "secondary" },
+      { label: "不保存", value: "discard", kind: "danger" },
+      { label: "保存", value: "save", kind: "primary" },
+    ],
+  });
+  if (choice === "save") {
+    return await saveStrategyDraft();
+  }
+  if (choice === "discard") {
+    strategyDiscardDraftChanges();
+    Object.keys(strategiesState.draftsByKey || {}).forEach((k) => {
+      if (strategyEntryHasUnsavedChanges(strategiesState.draftsByKey[k])) {
+        delete strategiesState.draftsByKey[k];
+      }
+    });
+    renderStrategies();
+    return true;
+  }
+  return false;
+}
+
+function strategyConfirm(message) {
+  return appConfirm(message, { title: "风险确认", confirmText: "确认" });
+}
+
+function strategyResetParamsToDefaults(strategy = strategiesState.draft) {
+  if (!strategy?.steps) return false;
+  (strategy.steps || []).forEach((step) => {
+    step.params = defaultParamsForModule(step.module_id);
+  });
+  return true;
+}
+
+async function loadStrategies(force = false) {
+  if (strategiesState.loaded && !force) {
+    renderStrategies();
+    return;
+  }
+  strategySyncActiveDraftToStore();
+  try {
+    const data = await fetchJson(API + "/strategies");
+    strategiesState.runtime = data.runtime || null;
+    strategiesState.effectiveContext = data.effective_context || null;
+    strategiesState.strategies = data.strategies || [];
+    strategiesState.templates = data.templates || [];
+    strategiesState.modules = data.modules || [];
+    strategiesState.active = data.active || { buy: "", sell: "" };
+    strategiesState.limits = data.limits || strategiesState.limits;
+    strategiesState.availableData = data.available_data || {};
+    strategiesState.loaded = true;
+
+    const nextDrafts = {};
+    Object.entries(strategiesState.draftsByKey || {}).forEach(([key, entry]) => {
+      if (!entry?.draft) return;
+      if (!entry.draft.id && entry.draft._local_id) {
+        nextDrafts[key] = entry;
+        return;
+      }
+      const fresh = strategyById(entry.draft.id);
+      if (strategyEntryHasUnsavedChanges(entry)) {
+        nextDrafts[key] = {
+          ...entry,
+          snapshot: fresh ? strategyDraftSignature(strategyClone(fresh)) : entry.snapshot,
+        };
+      }
+    });
+    strategiesState.draftsByKey = nextDrafts;
+
+    const viewType = strategiesState.view === "sell" ? "sell" : "buy";
+    let targetId = strategiesState.selectedId || strategiesState.selectedByType[viewType] || strategiesState.active[viewType] || "";
+    const storedEntry = strategiesState.draftsByKey[targetId];
+    const matchedServer = strategyById(targetId);
+    if (storedEntry && storedEntry.draft.strategy_type === viewType) {
+      strategiesState.selectedId = targetId;
+      strategiesState.draft = storedEntry.draft;
+      strategiesState.draftSnapshot = storedEntry.snapshot;
+      strategiesState.selectedStep = storedEntry.selectedStep ?? 0;
+    } else if (matchedServer && matchedServer.strategy_type === viewType) {
+      selectStrategyDraft(targetId, false);
+    } else {
+      const fallback = strategiesState.selectedByType[viewType] || strategiesState.active[viewType] || "";
+      if (strategiesState.draftsByKey[fallback]?.draft?.strategy_type === viewType) {
+        selectStrategyDraft(fallback, false);
+      } else {
+        selectStrategyDraft(strategiesState.active[viewType] || "", false);
+      }
+    }
+    renderStrategies();
+  } catch (e) {
+    toast("加载策略失败", e.message || "");
+  }
+}
+
+function syncStrategyView(view = strategiesState.view) {
+  const workbench = el("strategy-workbench");
+  const modulesView = el("strategy-modules-view");
+  const previewView = el("strategy-preview-view");
+  const isModules = view === "modules";
+  const isPreview = view === "preview";
+  const isCompare = view === "compare";
+  el("price-comparison")?.classList.toggle("hidden", !isCompare);
+  document.querySelector(".strategy-hero-actions")?.classList.toggle("hidden", isCompare);
+  if (workbench) workbench.classList.toggle("hidden", isModules || isPreview || isCompare);
+  if (modulesView) modulesView.classList.toggle("hidden", !isModules);
+  if (previewView) previewView.classList.toggle("hidden", !isPreview);
+}
+
+async function switchStrategyView(view) {
+  if (view === strategiesState.view) {
+    renderStrategyTabs();
+    syncStrategyView(view);
+    return true;
+  }
+  strategySyncActiveDraftToStore();
+  strategiesState.view = view;
+  syncStrategyView(view);
+  if (view === "buy" || view === "sell") {
+    const remembered = strategiesState.selectedByType[view] || "";
+    const activeId = strategiesState.active[view] || "";
+    const stored = strategiesState.draftsByKey[remembered];
+    if (stored && stored.draft?.strategy_type === view) {
+      selectStrategyDraft(remembered, false);
+    } else {
+      const current = strategyById(remembered);
+      selectStrategyDraft(current && current.strategy_type === view ? remembered : activeId, false);
+    }
+  }
+  renderStrategies();
+  return true;
+}
+
+function selectStrategyDraft(id, rerender = true) {
+  const stored = id ? strategiesState.draftsByKey[id] : null;
+  if (stored?.draft) {
+    strategiesState.selectedId = id;
+    strategiesState.draft = stored.draft;
+    strategiesState.draftSnapshot = stored.snapshot;
+    strategiesState.selectedStep = Number.isInteger(stored.selectedStep) ? stored.selectedStep : 0;
+    strategyEnsureRequiredSteps(strategiesState.draft);
+    strategySyncActiveDraftToStore();
+    if (rerender) renderStrategies();
+    return;
+  }
+  const strategy = strategyById(id);
+  if (!strategy) return;
+  const savedDraft = strategyClone(strategy);
+  const savedSnapshot = strategyDraftSignature(savedDraft);
+  strategiesState.selectedId = id;
+  strategiesState.draft = savedDraft;
+  strategyEnsureRequiredSteps(strategiesState.draft);
+  strategiesState.draftSnapshot = savedSnapshot;
+  strategiesState.selectedStep = 0;
+  strategySyncActiveDraftToStore();
+  if (rerender) renderStrategies();
+}
+
+function renderStrategies() {
+  ensureStrategySummaryStylesheet();
+  renderStrategyTabs();
+  syncStrategyView();
+  if (strategiesState.view === "compare") return;
+  if (strategiesState.view === "preview") {
+    window.DecisionPreview?.open();
+    return;
+  }
+  renderStrategyOverview();
+  renderStrategyList();
+  renderStrategyEditor();
+  renderModulesView();
+}
+
+function renderStrategyTabs() {
+  document.querySelectorAll(".strategy-tab").forEach((btn) => {
+    const active = btn.dataset.strategyView === strategiesState.view;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+    btn.tabIndex = active ? 0 : -1;
+  });
+}
+
+function renderStrategyList() {
+  const list = el("strategy-list");
+  const title = el("strategy-list-title");
+  const pill = el("strategy-active-pill");
+  if (title) title.textContent = strategyViewTitle();
+  if (pill) pill.textContent = isStrategyConsole() ? "只读" : strategiesState.active[strategiesState.view] || "未启用";
+  if (!list) return;
+  const items = strategiesState.strategies.filter((s) => s.strategy_type === strategiesState.view);
+  const localDraftItems = strategyLocalDraftsForType(strategiesState.view);
+  const customItems = [
+    ...localDraftItems,
+    ...items.filter((s) => s.origin !== "system"),
+  ];
+  const groups = [
+    ["系统预设", items.filter((s) => s.origin === "system")],
+    ["我的策略", customItems],
+  ];
+  list.innerHTML = groups.map(([label, group]) => `
+    <div class="strategy-list-group">
+      <div class="strategy-list-group-title">${escapeHtml(label)}</div>
+      ${group.length ? group.map((s) => renderStrategyListItem(s)).join("") : `<div class="strategy-empty">暂无${escapeHtml(label)}</div>`}
+    </div>
+  `).join("");
+  list.querySelectorAll(".strategy-list-item").forEach((node) => {
+    node.addEventListener("click", () => {
+      if (node.dataset.id === strategiesState.selectedId) return;
+      strategySyncActiveDraftToStore();
+      selectStrategyDraft(node.dataset.id);
+    });
+  });
+}
+
+function renderStrategyListItem(strategy) {
+  const itemId = strategy.id || strategy._local_id || "";
+  const isLocalDraft = !strategy.id && !!strategy._local_id;
+  const isActive = !isLocalDraft && strategiesState.active[strategy.strategy_type] === strategy.id;
+  const isSelected = strategiesState.selectedId === itemId;
+  const isDirty = strategyKeyHasUnsavedChanges(itemId);
+  const badge = isLocalDraft ? "未保存" : (isDirty ? "已修改" : (strategy.origin === "system" ? "系统" : "自定义"));
+  return `
+    <button type="button" class="strategy-list-item ${isSelected ? "selected" : ""} ${isLocalDraft ? "draft" : ""}" data-id="${escapeHtml(itemId)}">
+      <span>
+        <strong>${escapeHtml(strategy.name)}</strong>
+        <small>${escapeHtml(strategy.description || strategy.id || "尚未保存到策略库")}</small>
+      </span>
+      <em class="${isActive && !isDirty ? "active" : (isDirty ? "dirty" : "")}">${isActive && !isDirty ? (isStrategyConsole() ? "已选用" : "启用中") : badge}</em>
+    </button>
+  `;
+}
+
+function strategyStepParamValue(strategy, moduleId, key, fallback = undefined) {
+  const step = (strategy?.steps || []).find((item) => item.module_id === moduleId && item.enabled !== false);
+  if (!step) return fallback;
+  const params = step.params || {};
+  if (Object.prototype.hasOwnProperty.call(params, key)) return params[key];
+  const schema = strategyModulesById().get(moduleId)?.params_schema || {};
+  if (Object.prototype.hasOwnProperty.call(schema[key] || {}, "default")) return schema[key].default;
+  return fallback;
+}
+
+function strategyRuleGroupKey(step, draft) {
+  const mid = step?.module_id || "";
+  if (draft?.strategy_type === "sell") {
+    if (["sell.sellable_inventory_filter", "guard.max_listings_per_item"].includes(mid)) return "filter";
+    if (["pricing.steam_wall_price", "pricing.steam_wall_gap", "pricing.price_offset"].includes(mid)) return "price";
+    if (["action.pause_auto_sell", "action.steam_list"].includes(mid)) return "execute";
+    return "risk";
+  }
+  if (["buy.steamdt_top_n", "buy.exclude_keywords", "buy.basic_candidate_filter"].includes(mid)) return "filter";
+  if (["buy.buff_realtime_price", "buy.steam_sell_depth", "guard.max_discount", "guard.sell_pressure"].includes(mid)) return "price";
+  if (["guard.target_balance", "action.buff_lock_pay"].includes(mid)) return "execute";
+  return "risk";
+}
+
+function strategyFormatMoney(value) {
+  if (value === "" || value === null || value === undefined) return "未填写";
+  const num = Number(value);
+  if (!Number.isFinite(num)) return String(value);
+  return `¥${num.toFixed(2)}`;
+}
+
+function strategyFormatRatio(value) {
+  if (value === "" || value === null || value === undefined) return "未限制";
+  const num = Number(value);
+  if (!Number.isFinite(num)) return String(value);
+  return `${(num * 100).toFixed(1).replace(/\.0$/, "")}% (${num})`;
+}
+
+function strategyFormatSchedule(ctx) {
+  const sch = ctx?.schedule;
+  if (!sch) return "按系统时段配置";
+  if (!sch.enabled) return "全天不限";
+  const tz = sch.timezone ? ` (${sch.timezone})` : "";
+  return `${String(sch.start_hour).padStart(2, "0")}:00–${String(sch.end_hour).padStart(2, "0")}:00${tz}`;
+}
+
+function strategyFormatGame(game) {
+  const code = String(game || "csgo").toLowerCase();
+  if (code === "csgo" || code === "cs2") return "CS2 (csgo)";
+  if (code === "dota2") return "Dota 2";
+  return game || "CS2";
+}
+
+function strategyBuildWalkthrough(draft, hardCapRatio) {
+  const sampleSteamPrice = 100.0;
+  const sampleSteamNet = 86.97;
+  const sampleBuffPrice = 68.0;
+  const sampleVolume24h = 150;
+  const sampleRank = 30;
+  const sampleName = "AK-47 | 示例饰品";
+
+  const topN = strategyStepParamValue(draft, "buy.steamdt_top_n", "iflow_top_n", 50);
+  const minVol = strategyStepParamValue(draft, "buy.basic_candidate_filter", "steam_min_volume_24h", 200);
+  const keywords = strategyStepParamValue(draft, "buy.exclude_keywords", "exclude_keywords", []);
+  const maxDiscount = strategyStepParamValue(draft, "guard.max_discount", "max_discount", null);
+  const budget = strategyStepParamValue(draft, "guard.target_balance", "target_balance", null);
+
+  const filterReasons = [];
+  if (Number.isFinite(Number(topN)) && Number(topN) > 0 && sampleRank > Number(topN)) {
+    filterReasons.push(`排名第 ${sampleRank} 超出前 ${topN} 名`);
+  }
+  const kwList = Array.isArray(keywords) ? keywords : [];
+  const matchedKw = kwList.find((kw) => kw && sampleName.toLowerCase().includes(String(kw).toLowerCase()));
+  if (matchedKw) filterReasons.push(`命中排除词「${matchedKw}」`);
+  if (Number.isFinite(Number(minVol)) && sampleVolume24h < Number(minVol)) {
+    filterReasons.push(`近 24h 成交 ${sampleVolume24h} 件低于门槛 ${minVol} 件`);
+  }
+
+  const entryRatio = (sampleBuffPrice / sampleSteamPrice) * 1.15;
+  const entryLimit = maxDiscount === null || maxDiscount === "" ? null : Number(maxDiscount);
+  const entryPassed = entryLimit === null || !Number.isFinite(entryLimit) || entryRatio < entryLimit;
+
+  const netRatio = sampleBuffPrice / sampleSteamNet;
+  const netPassed = netRatio <= hardCapRatio;
+
+  const budgetNum = budget === "" || budget === null ? NaN : Number(budget);
+  let budgetStatus = "pass";
+  let budgetReason = "";
+  if (!Number.isFinite(budgetNum) || budgetNum < 0) {
+    budgetStatus = "reject";
+    budgetReason = "本次预算为空或非法，保存前必须修正";
+  } else if (budgetNum === 0) {
+    budgetStatus = "wait";
+    budgetReason = "本次预算为 ¥0.00，禁止新买入（可买 0 件，不影响已有订单核查或停止）";
+  } else if (budgetNum < sampleBuffPrice) {
+    budgetStatus = "wait";
+    budgetReason = `本次预算 ${strategyFormatMoney(budgetNum)} 小于示例单价 ¥${sampleBuffPrice.toFixed(2)}，可买 0 件`;
+  } else {
+    const qty = Math.floor(budgetNum / sampleBuffPrice);
+    budgetReason = `本次预算 ${strategyFormatMoney(budgetNum)}，零累计下按单价最多可买 ${qty} 件`;
+  }
+
+  return [
+    {
+      gate: "1. 入场筛选",
+      status: filterReasons.length ? "reject" : "pass",
+      reason: filterReasons.length
+        ? filterReasons.join("；")
+        : `排名第 ${sampleRank}、24h 成交 ${sampleVolume24h} 件、未命中排除词（${kwList.length ? kwList.join("、") : "无"}）`,
+    },
+    {
+      gate: "2. 入场估算（可调）",
+      status: entryPassed ? "pass" : "reject",
+      reason: entryLimit === null || !Number.isFinite(entryLimit)
+        ? `未启用成本率上限（示例估算 ${(entryRatio * 100).toFixed(2)}%）`
+        : `BUFF ¥${sampleBuffPrice} ÷ Steam ¥${sampleSteamPrice} × 1.15 = ${(entryRatio * 100).toFixed(2)}% ${entryPassed ? "<" : "≥"} 上限 ${(entryLimit * 100).toFixed(1)}%`,
+    },
+    {
+      gate: "3. 净到账 80% 硬上限",
+      status: netPassed ? "pass" : "reject",
+      reason: `BUFF ¥${sampleBuffPrice} ÷ 分项净到账 ¥${sampleSteamNet} = ${(netRatio * 100).toFixed(2)}% ${netPassed ? "≤" : ">"} 硬上限 ${(hardCapRatio * 100).toFixed(0)}%（不可突破）`,
+    },
+    {
+      gate: "4. 本次预算边界",
+      status: budgetStatus,
+      reason: budgetReason,
+    },
+  ];
+}
+
+function focusStrategyBudget() {
+  const draft = strategiesState.draft;
+  if (!draft) return;
+  const budgetIdx = (draft.steps || []).findIndex((step) => step.module_id === "guard.target_balance");
+  if (budgetIdx < 0) return;
+  strategiesState.expandedGroups.execute = true;
+  strategiesState.selectedStep = budgetIdx;
+  strategySyncActiveDraftToStore();
+  renderStrategies();
+  const input = document.querySelector(`#strategy-steps [data-param-key="target_balance"][data-step-index="${budgetIdx}"]`);
+  const card = input?.closest(".strategy-step");
+  if (card) {
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.classList.add("strategy-step--flash");
+    setTimeout(() => card.classList.remove("strategy-step--flash"), 1400);
+  }
+  if (input) {
+    input.focus();
+    if (typeof input.select === "function") input.select();
+  }
+}
+
+function ensureStrategyOverviewContainer() {
+  const workbench = el("strategy-workbench");
+  if (!workbench) return null;
+  let box = el("strategy-live-overview");
+  if (!box) {
+    box = document.createElement("section");
+    box.id = "strategy-live-overview";
+    box.className = "strategy-live-overview";
+    box.setAttribute("aria-label", "策略生效摘要");
+    workbench.insertBefore(box, workbench.firstChild);
+  }
+  return box;
+}
+
+function renderStrategyOverview() {
+  const box = ensureStrategyOverviewContainer();
+  const draft = strategiesState.draft;
+  if (!box) return;
+  if (!draft) {
+    box.replaceChildren();
+    return;
+  }
+  const isBuy = draft.strategy_type === "buy";
+  const dirty = strategyHasUnsavedChanges();
+  const isLocalDraft = !draft.id && !!draft._local_id;
+  const activeId = strategiesState.active[draft.strategy_type] || "";
+  const activeStrategy = strategyById(activeId);
+  const isEditingActive = !isLocalDraft && activeId === draft.id;
+  const ctx = strategiesState.effectiveContext || {};
+  const runtime = strategiesState.runtime;
+  const liveBuy = runtime?.buy || null;
+
+  const draftBudget = isBuy ? strategyStepParamValue(draft, "guard.target_balance", "target_balance", ctx.target_balance ?? 100) : null;
+  const savedBudget = isBuy
+    ? (activeStrategy ? strategyStepParamValue(activeStrategy, "guard.target_balance", "target_balance", ctx.target_balance ?? 100) : (ctx.target_balance ?? 100))
+    : null;
+  const liveBudget = isBuy && liveBuy && liveBuy.target_balance != null ? liveBuy.target_balance : null;
+  const draftDiscount = isBuy ? strategyStepParamValue(draft, "guard.max_discount", "max_discount", null) : null;
+  const savedDiscount = isBuy
+    ? (activeStrategy ? strategyStepParamValue(activeStrategy, "guard.max_discount", "max_discount", ctx.max_discount) : ctx.max_discount)
+    : null;
+  const hardCapRatio = Number.isFinite(Number(ctx.max_final_cost_ratio)) ? Number(ctx.max_final_cost_ratio) : 0.8;
+  const topN = isBuy ? strategyStepParamValue(draft, "buy.steamdt_top_n", "iflow_top_n", ctx.iflow_top_n ?? 50) : null;
+  const minVol = isBuy ? strategyStepParamValue(draft, "buy.basic_candidate_filter", "steam_min_volume_24h", ctx.steam_min_volume_24h ?? 200) : null;
+  const excludeKw = isBuy ? strategyStepParamValue(draft, "buy.exclude_keywords", "exclude_keywords", ctx.exclude_keywords ?? []) : [];
+  const kwText = Array.isArray(excludeKw) && excludeKw.length ? excludeKw.join("、") : "无排除词";
+
+  const diffPieces = [];
+  if (dirty) {
+    const savedBase = draft.id ? strategyById(draft.id) : null;
+    if (!savedBase) {
+      diffPieces.push("草稿尚未保存到策略库");
+    } else {
+      const diffs = strategyBuildActivationDiff(savedBase, draft).filter((r) => r.kind !== "same");
+      diffPieces.push(diffs.length ? `草稿与已保存差异：${diffs.slice(0, 2).map((d) => d.detail).join("；")}` : "草稿有未保存修改");
+    }
+  }
+  if (!isEditingActive && !isLocalDraft) {
+    diffPieces.push(`当前编辑「${draft.name}」未启用；已启用的是「${activeStrategy?.name || activeId || "未启用"}」`);
+  }
+  if (isBuy && liveBuy?.pending) {
+    diffPieces.push("已保存配置与运行中本轮不一致，将在下一检查点切换");
+  }
+
+  const budgetZero = isBuy && draftBudget !== "" && Number(draftBudget) === 0;
+  const walkthrough = isBuy ? strategyBuildWalkthrough(draft, hardCapRatio) : [];
+  const viewing = isStrategyConsole();
+  const compareOpen = box.querySelector(".strategy-snapshots")?.open || dirty || diffPieces.length > 0;
+
+  box.innerHTML = `
+    <div class="strategy-overview-head">
+      <div class="strategy-overview-title">
+        <span class="strategy-label">${isBuy ? "买入策略" : "出售策略"}</span>
+        <h3>${escapeHtml(draft.name || draft.id || "未命名策略")}</h3>
+      </div>
+      <div class="strategy-overview-actions">
+        ${isBuy && !viewing ? `<button type="button" class="btn btn-sm btn-secondary" id="strategy-jump-budget">调整预算</button>` : ""}
+        ${dirty ? `<button type="button" class="btn btn-sm btn-primary" id="strategy-quick-save">保存</button>` : ""}
+        ${dirty ? `<button type="button" class="btn btn-sm btn-secondary" id="strategy-btn-discard-draft">取消修改</button>` : ""}
+      </div>
+    </div>
+    ${isBuy ? `
+      <div class="strategy-bounds-grid">
+        <div class="strategy-bound-card strategy-bound-card--budget ${budgetZero ? "strategy-bound-card--zero" : ""}">
+          <span class="strategy-bound-label">单轮预算</span>
+          <strong class="strategy-bound-value" id="strategy-overview-budget">${escapeHtml(strategyFormatMoney(draftBudget))}</strong>
+          <span class="strategy-bound-note">${viewing ? "已保存的上限，不是剩余额度" : budgetZero ? "预算为 0：禁止新买入，不影响原订单核查或停止。" : "已购金额不重置"}</span>
+        </div>
+        <div class="strategy-bound-card strategy-bound-card--hardcap">
+          <span class="strategy-bound-label">入场 / 净到账上限</span>
+          <strong class="strategy-bound-value">${escapeHtml(strategyFormatRatio(draftDiscount).split(" ")[0])} / ${(hardCapRatio * 100).toFixed(0)}%</strong>
+          <span class="strategy-bound-note">入场与净到账分开判定</span>
+        </div>
+        <div class="strategy-bound-card">
+          <span class="strategy-bound-label">入场筛选条件</span>
+          <strong class="strategy-bound-value">24h ≥ ${escapeHtml(minVol ?? "—")} 件 · 前 ${escapeHtml(Number(topN) === 0 ? "不限" : (topN ?? "—"))} 名</strong>
+          <span class="strategy-bound-note">排除词：${escapeHtml(kwText)}</span>
+        </div>
+        <div class="strategy-bound-card">
+          <span class="strategy-bound-label">行情来源与游戏</span>
+          <strong class="strategy-bound-value">${escapeHtml(String(ctx.platforms || "buff").toUpperCase())} · ${escapeHtml(strategyFormatGame(ctx.game))}</strong>
+          <span class="strategy-bound-note">时段：${escapeHtml(strategyFormatSchedule(ctx))}</span>
+        </div>
+      </div>
+    ` : ""}
+    ${viewing ? "" : `<details class="strategy-snapshots" ${compareOpen ? "open" : ""}>
+      <summary>${dirty ? "有未保存的修改" : isEditingActive ? "已启用" : "未启用"} · ${isBuy && liveBuy ? (liveBuy.pending ? "本轮待切换" : "本轮运行中") : "查看生效范围"}</summary>
+    <div class="strategy-state-strip">
+      <div class="strategy-state-card ${dirty ? "strategy-state-card--dirty" : ""}">
+        <span class="strategy-state-label">草稿</span>
+        <strong class="strategy-state-value">${dirty ? (isLocalDraft ? "新建未保存" : "有未保存修改") : "与已保存一致"}</strong>
+        <span class="strategy-state-sub">${isBuy ? `预算 ${escapeHtml(strategyFormatMoney(draftBudget))} · 入场 ${escapeHtml(strategyFormatRatio(draftDiscount))}` : `${escapeHtml(draft.name || "当前编辑")}`}</span>
+      </div>
+      <div class="strategy-state-card">
+        <span class="strategy-state-label">已保存（已启用）</span>
+        <strong class="strategy-state-value">${escapeHtml(activeStrategy?.name || activeId || "未启用")}</strong>
+        <span class="strategy-state-sub">${isBuy ? `预算 ${escapeHtml(strategyFormatMoney(savedBudget))} · 入场 ${escapeHtml(strategyFormatRatio(savedDiscount))}` : "保存不自动启动，用于后续上架"}</span>
+      </div>
+      <div class="strategy-state-card ${liveBuy && !liveBuy.pending ? "strategy-state-card--live" : ""}">
+        <span class="strategy-state-label">本轮生效</span>
+        <strong class="strategy-state-value">${isBuy ? (liveBuy ? (liveBuy.pending ? "待下一检查点切换" : "买入任务运行中") : (runtime?.pipeline_active ? "任务启动中" : "买入任务未运行")) : "按后续上架生效"}</strong>
+        <span class="strategy-state-sub">${isBuy ? (liveBuy ? `策略 ${escapeHtml(liveBuy.strategy_id || activeId)} · 预算 ${escapeHtml(liveBudget != null ? strategyFormatMoney(liveBudget) : strategyFormatMoney(savedBudget))} · 入场 ${escapeHtml(strategyFormatRatio(liveBuy.max_discount))}` : "下次启动将按已保存且启用的策略执行") : "现有在售挂单由自动调价设置控制"}</span>
+      </div>
+    </div>
+    ${diffPieces.length ? `<p class="strategy-diff-note">${escapeHtml(diffPieces.join(" · "))}</p>` : ""}
+    </details>
+    <p class="strategy-effect-timing">${isBuy ? "保存不会启动任务。运行中修改已启用策略，先核实已有订单，再按新规则筛选。" : "保存仅写入配置，不会自动上架或修改现有在售挂单；启用后影响后续新上架。"}</p>`}
+    ${isBuy ? `
+      <details class="strategy-walkthrough">
+        <summary>同一示例在各关卡通过或被拒的原因（示例：BUFF ¥68 / Steam ¥100 / 净到账 ¥86.97 / 24h 150 件）</summary>
+        <div class="strategy-walkthrough-list">
+          ${walkthrough.map((row) => `
+            <div class="strategy-walkthrough-row">
+              <strong>${escapeHtml(row.gate)}</strong>
+              <span class="strategy-gate-badge strategy-gate-badge--${escapeHtml(row.status)}">${row.status === "pass" ? "通过" : (row.status === "wait" ? "等待" : "拒绝")}</span>
+              <span>${escapeHtml(row.reason)}</span>
+            </div>
+          `).join("")}
+        </div>
+      </details>
+    ` : ""}
+  `;
+  box.querySelector("#strategy-quick-save")?.addEventListener("click", () => el("strategy-btn-save")?.click());
+  box.querySelector("#strategy-jump-budget")?.addEventListener("click", focusStrategyBudget);
+  box.querySelector("#strategy-btn-discard-draft")?.addEventListener("click", () => {
+    strategyDiscardDraftChanges();
+    renderStrategies();
+    toast("已取消未保存修改", "已恢复为上次保存的设置");
+  });
+}
+
+function renderPolicySummary() {
+  const box = el("strategy-policy-summary");
+  const draft = strategiesState.draft;
+  if (!box || !draft) return;
+  const isBuy = draft.strategy_type === "buy";
+  const active = strategiesState.active[draft.strategy_type] === draft.id;
+  if (isStrategyConsole()) {
+    box.textContent = (active ? "已选用" : "未选用") + " · 交易未运行。可展开模块查看已保存的参数。";
+    return;
+  }
+  const idx = (draft.steps || []).findIndex((step) => step.module_id === "guard.max_discount" && step.enabled !== false);
+  const cost = idx >= 0
+    ? (Object.prototype.hasOwnProperty.call(draft.steps[idx].params || {}, "max_discount")
+      ? draft.steps[idx].params.max_discount
+      : defaultParamsForModule("guard.max_discount").max_discount)
+    : null;
+  const budgetIdx = (draft.steps || []).findIndex((step) => step.module_id === "guard.target_balance" && step.enabled !== false);
+  const budget = budgetIdx >= 0
+    ? (Object.prototype.hasOwnProperty.call(draft.steps[budgetIdx].params || {}, "target_balance")
+      ? draft.steps[budgetIdx].params.target_balance
+      : defaultParamsForModule("guard.target_balance").target_balance)
+    : null;
+  box.innerHTML = `
+    <div class="strategy-policy-top"><span class="strategy-policy-tag">${isBuy ? "快速调整核心参数" : "出售设置"}</span><span>${active ? "当前启用" : "正在编辑"}</span></div>
+    ${isBuy ? `
+      <div class="strategy-policy-quick-grid">
+        ${cost !== null ? `
+          <div class="strategy-cost-row"><div><h4>入场成本率估算上限</h4><p>BUFF 买价 ÷ Steam 参考价 × 1.15；另受净到账 80% 硬上限约束。</p></div>
+          <label class="strategy-cost-input"><span>成本率上限</span><input type="number" min="0.001" max="1" step="any" required value="${escapeHtml(cost)}" data-param-key="max_discount" data-param-type="number" data-step-index="${idx}" /></label></div>
+        ` : `<div class="strategy-cost-row"><h4>此策略未启用成本率限制</h4></div>`}
+        ${budget !== null ? `
+          <div class="strategy-cost-row"><div><h4>本次买入预算（元）</h4><p>填 0 表示禁止新买入；空值与负数将被拒绝。</p></div>
+          <label class="strategy-cost-input"><span>本次预算</span><input type="number" min="0" step="any" required value="${escapeHtml(budget)}" data-param-key="target_balance" data-param-type="number" data-step-index="${budgetIdx}" /></label></div>
+        ` : ""}
+      </div>
+      ${cost !== null ? `<p class="strategy-cost-example" id="strategy-cost-example"></p>` : ""}
+    ` : `<h4>按策略处理后续上架</h4>`}
+    <div class="strategy-policy-status" id="strategy-policy-status" role="status" aria-live="polite"></div>
+    <p class="strategy-policy-timing">${isBuy ? "保存已启用策略后，下一检查点重新筛选；等待扫描会提前唤醒。已经创建的订单先完成核实，再应用新规则。" : "保存当前策略用于后续上架。已在售商品不会立即改价，长时间未售出的调整由自动调价设置控制。"}</p>
+    <details class="strategy-reading-guide"><summary>如何阅读这些模块</summary><p>${isBuy ? "规则按筛选、价格、风控、执行分类。任意一项检查不通过就跳过该商品；启用的数量限制取更严格的结果。" : "先检查库存和在售数量，再计算售价、判断是否出售，最后提交并核实上架状态。"} 点击模块右侧箭头可查看说明、例子和参数。</p></details>
+  `;
+  box.querySelectorAll("[data-param-key]").forEach((input) => {
+    input.addEventListener("input", () => updateParam(input));
+    input.addEventListener("blur", () => validateParamInput(input));
+  });
+  updateCostExample(cost);
+  renderPolicyRuntime();
+}
+
+function strategyCostExplanation(value, detailed = false) {
+  const cost = Number(value);
+  if (value == null || value === "" || !Number.isFinite(cost) || cost <= 0 || cost > 1) {
+    return "请输入大于 0、不超过 1 的成本率。";
+  }
+  const example = `按输入值 ${cost}，预计每 ¥100 Steam 钱包余额，买入成本需低于 ¥${(cost * 100).toFixed(2)}。`;
+  return detailed
+    ? `成本率 = BUFF 买价 ÷ Steam 参考售价 × 1.15。${example}调高会放宽筛选，调低会更严格；手续费按 1.15 近似计算。`
+    : `${example}调高更容易通过；修改后需保存。`;
+}
+
+function updateCostExample(value) {
+  const node = el("strategy-cost-example");
+  if (node) node.textContent = strategyCostExplanation(value);
+  document.querySelectorAll("[data-cost-explanation]").forEach((node) => {
+    node.textContent = strategyCostExplanation(value, node.dataset.costExplanation === "detail");
+  });
+}
+
+function renderPolicyRuntime() {
+  const node = el("strategy-policy-status");
+  const draft = strategiesState.draft;
+  if (!node || !draft) return;
+  const active = strategiesState.active[draft.strategy_type] === draft.id;
+  const dirty = strategyHasUnsavedChanges();
+  if (draft.strategy_type !== "buy") {
+    node.textContent = dirty ? "有未保存修改" : (active ? "已保存 · 当前启用" : "已保存 · 启用后用于后续上架");
+    return;
+  }
+  const runtime = strategiesState.runtime;
+  const buy = runtime?.buy;
+  const limitText = (v) => v == null ? "未限制" : Number(v).toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+  const pieces = [];
+  if (runtime?.unavailable) pieces.push("暂时无法读取运行状态");
+  else if (buy) {
+    pieces.push(`任务当前成本率：${limitText(buy.max_discount)}`);
+    if (buy.pending) pieces.push("新设置已保存，等待当前检查或订单结束");
+    else if (active && buy.strategy_id === draft.id) pieces.push("已生效");
+    else pieces.push("任务正在使用其他策略");
+  } else if (runtime?.pipeline_active) pieces.push("任务正在启动，等待确认生效状态");
+  else if (runtime) pieces.push("买入任务未运行，启动后使用已保存设置");
+  else pieces.push("正在读取运行状态…");
+  if (dirty) pieces.push("有未保存修改");
+  else if (!active) pieces.push("编辑后需启用此策略");
+  node.textContent = pieces.join(" · ");
+  node.classList.toggle("pending", dirty || !!buy?.pending || !!runtime?.unavailable);
+}
+
+let strategyRuntimeLoading = false;
+async function refreshStrategyRuntime() {
+  if (isStrategyConsole() || strategyRuntimeLoading || document.hidden || !el("panel-strategies")?.classList.contains("active")) return;
+  strategyRuntimeLoading = true;
+  try {
+    strategiesState.runtime = await fetchJson(API + "/strategies/runtime");
+    renderStrategyOverview();
+    renderPolicyRuntime();
+  } catch (_) {
+    strategiesState.runtime = { unavailable: true };
+    renderStrategyOverview();
+    renderPolicyRuntime();
+  } finally { strategyRuntimeLoading = false; }
+}
+
+function renderStrategyEditor() {
+  const draft = strategiesState.draft;
+  const nameEl = el("strategy-editor-name");
+  const originEl = el("strategy-editor-origin");
+  const descEl = el("strategy-editor-desc");
+  const stepsEl = el("strategy-steps");
+  const addBtn = el("strategy-btn-add-step");
+  const addFoot = addBtn?.closest(".strategy-editor-foot");
+  if (!draft) {
+    if (nameEl) nameEl.textContent = "选择一个策略";
+    if (originEl) originEl.textContent = "—";
+    if (descEl) descEl.textContent = "";
+    if (stepsEl) stepsEl.replaceChildren();
+    if (el("strategy-policy-summary")) el("strategy-policy-summary").replaceChildren();
+    if (addFoot) addFoot.classList.add("hidden");
+    return;
+  }
+  if (nameEl) nameEl.textContent = draft.name || draft.id;
+  const stepCount = (draft.steps || []).length;
+  const stepLimit = strategyStepLimit(draft.strategy_type);
+  if (originEl) {
+    const originText = draft.origin === "system"
+      ? (isStrategyConsole() ? "系统预设" : "系统预设 · 可编辑参数") : "自定义策略";
+    originEl.textContent = `${originText} · ${stepCount}/${stepLimit} 模块`;
+  }
+  if (descEl) descEl.textContent = draft.description || draft.id;
+  if (addFoot) addFoot.classList.toggle("hidden", isStrategyConsole() || draft.origin === "system");
+  if (addBtn) addBtn.disabled = draft.origin === "system" || stepCount >= stepLimit;
+  renderPolicySummary();
+  renderStepList();
+  renderEditorButtons();
+}
+
+function renderEditorButtons() {
+  const draft = strategiesState.draft;
+  const readonly = !draft;
+  const systemDraft = draft?.origin === "system";
+  const active = draft && strategiesState.active[draft.strategy_type] === draft.id;
+  const save = el("strategy-btn-save");
+  const reset = el("strategy-btn-reset-defaults");
+  const del = el("strategy-btn-delete");
+  const act = el("strategy-btn-activate");
+  if (save) {
+    save.disabled = readonly || strategiesState.saving;
+    save.textContent = strategiesState.saving ? "保存中…" : (active && draft.strategy_type === "buy" ? "保存并生效" : "保存");
+  }
+  if (reset) reset.disabled = readonly || !systemDraft;
+  if (del) del.disabled = readonly || systemDraft;
+  if (act) act.disabled = !draft || active;
+}
+
+function strategyGroupSummaryMeta(groupKey, entries) {
+  if (!entries.length) return "";
+  const enabledCount = entries.filter(({ step }) => step.enabled !== false).length;
+  const parts = [`${enabledCount}/${entries.length} 项`];
+  if (groupKey === "execute") {
+    const budgetEntry = entries.find(({ step }) => step.module_id === "guard.target_balance");
+    if (budgetEntry) {
+      const val = budgetEntry.step.params?.target_balance;
+      parts.push(`预算 ${strategyFormatMoney(val)}`);
+    }
+  } else if (groupKey === "price") {
+    const costEntry = entries.find(({ step }) => step.module_id === "guard.max_discount");
+    if (costEntry) {
+      const val = costEntry.step.params?.max_discount;
+      parts.push(`入场 ${strategyFormatRatio(val)}`);
+    }
+  }
+  return parts.join(" · ");
+}
+
+function renderStepCard(step, mod, idx, draft, structureReadonly, paramsReadonly) {
+  const selected = strategiesState.selectedStep === idx;
+  const fixed = isStrategyStepFixed(step, draft);
+  const canMoveUp = !structureReadonly && !fixed && idx > 0 && strategyCanMoveStep(idx, idx - 1);
+  const canMoveDown = !structureReadonly && !fixed && idx < draft.steps.length - 1 && strategyCanMoveStep(idx, idx + 2);
+  return `
+    <div class="strategy-step ${structureReadonly ? "system-step" : ""} ${selected ? "selected" : ""} ${fixed ? "fixed" : ""} ${step.enabled === false ? "disabled" : ""}" data-step="${idx}">
+      <div class="strategy-step-index">${idx + 1}</div>
+      <div class="strategy-step-main">
+        <strong>${escapeHtml(mod.name || step.module_id)}${fixed ? `<em class="strategy-step-fixed">固定</em>` : ""}</strong>
+        <span>${escapeHtml(mod.description || step.module_id)}</span>
+      </div>
+      <div class="strategy-step-actions">
+        <button type="button" class="icon-btn strategy-step-open" aria-label="${escapeHtml(mod.name || step.module_id)}：说明与参数" aria-expanded="${selected}" aria-controls="strategy-step-detail-${idx}" title="说明与参数">${selected ? "⌃" : "⌄"}</button>
+        ${structureReadonly ? "" : `
+        <button type="button" class="icon-btn strategy-step-toggle" title="${step.enabled === false ? "启用" : "禁用"}" ${structureReadonly || fixed ? "disabled" : ""}>${step.enabled === false ? "○" : "✓"}</button>
+        <button type="button" class="icon-btn strategy-step-up" title="上移" ${!canMoveUp ? "disabled" : ""}>↑</button>
+        <button type="button" class="icon-btn strategy-step-down" title="下移" ${!canMoveDown ? "disabled" : ""}>↓</button>
+        <button type="button" class="icon-btn strategy-step-copy" title="复制" ${structureReadonly || fixed ? "disabled" : ""}>⧉</button>
+        <button type="button" class="icon-btn strategy-step-delete" title="删除" ${structureReadonly || fixed ? "disabled" : ""}>×</button>`}
+      </div>
+      ${selected ? renderStepParamEditor(step, mod, idx, paramsReadonly) : ""}
+    </div>
+  `;
+}
+
+function renderStepList() {
+  const stepsEl = el("strategy-steps");
+  const draft = strategiesState.draft;
+  if (!stepsEl || !draft) return;
+  const modules = strategyModulesById();
+  const paramsReadonly = isStrategyConsole();
+  const structureReadonly = paramsReadonly || draft.origin === "system";
+  const steps = draft.steps || [];
+  if (!steps.length) {
+    stepsEl.innerHTML = `<div class="strategy-empty">暂无模块，请使用“添加模块”选择策略步骤。</div>`;
+    return;
+  }
+  const grouped = new Map(STRATEGY_RULE_GROUPS.map((g) => [g.key, []]));
+  steps.forEach((step, idx) => {
+    const key = strategyRuleGroupKey(step, draft);
+    grouped.get(key)?.push({ step, idx, mod: modules.get(step.module_id) || {} });
+  });
+  const selectedStepObj = steps[strategiesState.selectedStep];
+  const selectedGroupKey = selectedStepObj ? strategyRuleGroupKey(selectedStepObj, draft) : "";
+  const nonEmptyGroups = STRATEGY_RULE_GROUPS.filter((g) => (grouped.get(g.key) || []).length > 0);
+  const allOpen = nonEmptyGroups.every((g) => Boolean(strategiesState.expandedGroups[g.key] || g.key === selectedGroupKey));
+
+  stepsEl.innerHTML = `
+    <div class="strategy-steps-toolbar">
+      <span>规则分类：筛选 · 价格 · 风控 · 执行（共 ${steps.length} 步）</span>
+      <button type="button" class="btn btn-sm btn-secondary" id="strategy-toggle-all-groups" aria-expanded="${allOpen ? "true" : "false"}">${allOpen ? "收起全部分类" : "展开全部分类"}</button>
+    </div>
+    ${nonEmptyGroups.map((group) => {
+      const entries = grouped.get(group.key) || [];
+      const isOpen = Boolean(strategiesState.expandedGroups[group.key] || group.key === selectedGroupKey);
+      return `
+        <details class="strategy-step-group" data-group="${escapeHtml(group.key)}" ${isOpen ? "open" : ""}>
+          <summary>
+            <span>${escapeHtml(group.label)}</span>
+            <span class="strategy-step-group-meta">${escapeHtml(strategyGroupSummaryMeta(group.key, entries))}</span>
+          </summary>
+          <div class="strategy-step-group-body">
+            ${entries.map(({ step, mod, idx }) => renderStepCard(step, mod, idx, draft, structureReadonly, paramsReadonly)).join("")}
+          </div>
+        </details>
+      `;
+    }).join("")}
+  `;
+  stepsEl.querySelector("#strategy-toggle-all-groups")?.addEventListener("click", (e) => {
+    const expand = e.currentTarget.getAttribute("aria-expanded") !== "true";
+    nonEmptyGroups.forEach((g) => {
+      strategiesState.expandedGroups[g.key] = expand;
+    });
+    if (!expand) strategiesState.selectedStep = -1;
+    renderStepList();
+  });
+  stepsEl.querySelectorAll(".strategy-step-group").forEach((details) => {
+    details.addEventListener("toggle", () => {
+      const key = details.dataset.group;
+      if (key) strategiesState.expandedGroups[key] = details.open;
+      const toggleBtn = stepsEl.querySelector("#strategy-toggle-all-groups");
+      if (toggleBtn) {
+        const groupsNow = Array.from(stepsEl.querySelectorAll(".strategy-step-group"));
+        const everyOpen = groupsNow.length > 0 && groupsNow.every((d) => d.open);
+        toggleBtn.setAttribute("aria-expanded", everyOpen ? "true" : "false");
+        toggleBtn.textContent = everyOpen ? "收起全部分类" : "展开全部分类";
+      }
+    });
+  });
+  stepsEl.querySelectorAll(".strategy-step").forEach((node) => {
+    node.addEventListener("click", (e) => {
+      if (Date.now() < strategySuppressClickUntil) return;
+      const target = e.target;
+      const idx = Number(node.dataset.step);
+      if (target.closest(".strategy-step-toggle")) return toggleStep(idx);
+      if (target.closest(".strategy-step-up")) return moveStep(idx, -1);
+      if (target.closest(".strategy-step-down")) return moveStep(idx, 1);
+      if (target.closest(".strategy-step-copy")) return copyStep(idx);
+      if (target.closest(".strategy-step-delete")) return deleteStep(idx);
+      if (target.closest(".strategy-step-params")) return;
+      strategiesState.selectedStep = strategiesState.selectedStep === idx ? -1 : idx;
+      if (strategiesState.selectedStep >= 0) {
+        const gKey = strategyRuleGroupKey(steps[strategiesState.selectedStep], draft);
+        strategiesState.expandedGroups[gKey] = true;
+      }
+      strategySyncActiveDraftToStore();
+      renderStrategies();
+    });
+  });
+  bindStrategyStepDrag(stepsEl, structureReadonly);
+  stepsEl.querySelectorAll("[data-param-key]").forEach((input) => {
+    const eventName = input.type === "checkbox" ? "change" : "input";
+    input.addEventListener(eventName, () => updateParam(input));
+    if (input.type !== "checkbox") {
+      input.addEventListener("blur", () => validateParamInput(input));
+    }
+  });
+}
+
+function toggleStep(idx) {
+  const step = strategiesState.draft?.steps?.[idx];
+  if (!step) return;
+  if (isStrategyStepFixed(step)) {
+    toast("固定模块不可禁用");
+    return;
+  }
+  if (strategyIsLastEnabledPricingCore(idx)) {
+    toast("无法禁用模块", "出售上架策略至少需要一个定价核心，可通过添加另一个定价模块来替换");
+    return;
+  }
+  if (step.enabled === false) {
+    const mod = strategyModulesById().get(step.module_id) || { id: step.module_id };
+    const status = strategyModuleAddStatus(mod, { ignoreIndex: idx, existing: true });
+    if (!status.ok) {
+      toast("无法启用模块", status.reason);
+      return;
+    }
+  }
+  step.enabled = step.enabled === false;
+  renderStrategies();
+}
+
+function moveStep(idx, delta) {
+  const steps = strategiesState.draft?.steps || [];
+  if (!steps[idx]) return;
+  if (isStrategyStepFixed(steps[idx])) {
+    toast("固定模块不可移动");
+    return;
+  }
+  const target = idx + delta;
+  if (target < 0 || target >= steps.length) return;
+  const ok = strategyReorderStep(idx, target, delta > 0);
+  if (!ok) {
+    toast("无法移动模块", "固定模块会保持在关键位置");
+    return;
+  }
+  renderStrategies();
+}
+
+function copyStep(idx) {
+  const steps = strategiesState.draft?.steps || [];
+  const step = steps[idx];
+  if (!step) return;
+  if (isStrategyStepFixed(step)) {
+    toast("固定模块不可复制");
+    return;
+  }
+  const mod = strategyModulesById().get(step.module_id) || { id: step.module_id };
+  const status = strategyModuleAddStatus(mod);
+  if (!status.ok) {
+    toast("无法复制模块", status.reason);
+    return;
+  }
+  steps.splice(idx + 1, 0, strategyClone(step));
+  strategiesState.selectedStep = idx + 1;
+  renderStrategies();
+}
+
+function deleteStep(idx) {
+  const steps = strategiesState.draft?.steps || [];
+  if (isStrategyStepFixed(steps[idx])) {
+    toast("固定模块不可删除");
+    return;
+  }
+  if (strategyIsLastEnabledPricingCore(idx)) {
+    toast("无法删除模块", "出售上架策略至少需要一个定价核心，可通过添加另一个定价模块来替换");
+    return;
+  }
+  steps.splice(idx, 1);
+  strategiesState.selectedStep = Math.max(0, Math.min(idx, steps.length - 1));
+  renderStrategies();
+}
+
+function strategyIsInteractiveTarget(target) {
+  return !!target.closest("button, input, textarea, select, label, .strategy-step-params");
+}
+
+function strategyClearDropMarks() {
+  document.querySelectorAll(".strategy-step.drop-before, .strategy-step.drop-after").forEach((node) => {
+    node.classList.remove("drop-before", "drop-after");
+  });
+}
+
+function strategyMeasureCollapsedStepHeight(node) {
+  if (!node?.parentElement) return 56;
+  const rect = node.getBoundingClientRect();
+  const clone = node.cloneNode(true);
+  clone.classList.remove("selected", "dragging", "drop-before", "drop-after");
+  clone.querySelector(".strategy-step-params")?.remove();
+  Object.assign(clone.style, {
+    position: "absolute",
+    visibility: "hidden",
+    pointerEvents: "none",
+    width: `${Math.max(1, rect.width)}px`,
+    left: "-9999px",
+    top: "0",
+  });
+  node.parentElement.appendChild(clone);
+  const height = clone.getBoundingClientRect().height;
+  clone.remove();
+  return Number.isFinite(height) && height > 0 ? height : 56;
+}
+
+function strategyEnsureDragPlaceholder(height = 56) {
+  if (strategyDragState?.placeholder) return strategyDragState.placeholder;
+  const node = document.createElement("div");
+  node.className = "strategy-step-placeholder";
+  node.style.height = `${Math.max(44, Math.round(height))}px`;
+  if (strategyDragState) strategyDragState.placeholder = node;
+  return node;
+}
+
+function strategyInsertIndexToTarget(insertIndex) {
+  const state = strategyDragState;
+  const steps = strategiesState.draft?.steps || [];
+  if (!state || !steps.length) return { targetIndex: -1, dropAfter: false };
+  const normalized = Math.max(0, Math.min(insertIndex, steps.length));
+  if (normalized === 0) return { targetIndex: 0, dropAfter: false };
+  if (normalized >= steps.length) return { targetIndex: steps.length - 1, dropAfter: true };
+  return { targetIndex: normalized, dropAfter: false };
+}
+
+function strategyFindDragInsertIndex(clientY) {
+  const state = strategyDragState;
+  const steps = strategiesState.draft?.steps || [];
+  if (!state?.container) return -1;
+  const nodes = Array.from(state.container.querySelectorAll(".strategy-step"))
+    .filter((node) => node !== state.node)
+    .map((node) => ({ node, index: Number(node.dataset.step), rect: node.getBoundingClientRect() }))
+    .filter((item) => Number.isInteger(item.index));
+  let insertIndex = steps.length;
+  for (const item of nodes) {
+    if (clientY < item.rect.top + item.rect.height / 2) {
+      insertIndex = item.index;
+      break;
+    }
+  }
+  insertIndex = Math.max(0, Math.min(insertIndex, steps.length));
+  return strategyCanMoveStep(state.fromIndex, insertIndex) ? insertIndex : -1;
+}
+
+function strategyPlaceDragPlaceholder(insertIndex) {
+  const state = strategyDragState;
+  if (!state?.container) return;
+  const placeholder = strategyEnsureDragPlaceholder(state.placeholderHeight || 56);
+  const steps = strategiesState.draft?.steps || [];
+  const normalized = Math.max(0, Math.min(insertIndex, steps.length));
+  const beforeNode = Array.from(state.container.querySelectorAll(".strategy-step"))
+    .find((node) => node !== state.node && Number(node.dataset.step) >= normalized);
+  if (beforeNode && beforeNode.parentElement) {
+    beforeNode.parentElement.insertBefore(placeholder, beforeNode);
+  } else {
+    state.container.appendChild(placeholder);
+  }
+}
+
+function strategyCleanupDrag() {
+  if (strategyDragState?.timer) clearTimeout(strategyDragState.timer);
+  strategyDragState?.placeholder?.remove();
+  document.removeEventListener("pointermove", strategyHandlePointerMove, true);
+  document.removeEventListener("pointerup", strategyHandlePointerEnd, true);
+  document.removeEventListener("pointercancel", strategyHandlePointerEnd, true);
+  document.body.classList.remove("strategy-dragging-active");
+  document.querySelectorAll(".strategy-step.dragging").forEach((node) => node.classList.remove("dragging"));
+  strategyClearDropMarks();
+  strategyDragState = null;
+}
+
+function strategyBeginDrag() {
+  const state = strategyDragState;
+  if (!state) return;
+  state.active = true;
+  state.placeholderHeight = strategyMeasureCollapsedStepHeight(state.node);
+  state.node.classList.add("dragging");
+  document.body.classList.add("strategy-dragging-active");
+  strategySuppressClickUntil = Date.now() + 500;
+}
+
+function strategyHandlePointerMove(e) {
+  const state = strategyDragState;
+  if (!state || e.pointerId !== state.pointerId) return;
+  const dx = Math.abs(e.clientX - state.startX);
+  const dy = Math.abs(e.clientY - state.startY);
+  if (!state.active && (dx > 12 || dy > 12)) {
+    strategyCleanupDrag();
+    return;
+  }
+  if (!state.active) return;
+  e.preventDefault();
+  strategyClearDropMarks();
+  state.targetIndex = -1;
+  state.dropAfter = false;
+  const insertIndex = strategyFindDragInsertIndex(e.clientY);
+  if (insertIndex < 0) {
+    state.placeholder?.remove();
+    return;
+  }
+  const target = strategyInsertIndexToTarget(insertIndex);
+  const targetNode = state.container?.querySelector(`.strategy-step[data-step="${target.targetIndex}"]`);
+  targetNode?.classList.add(target.dropAfter ? "drop-after" : "drop-before");
+  strategyPlaceDragPlaceholder(insertIndex);
+  state.insertIndex = insertIndex;
+  state.targetIndex = target.targetIndex;
+  state.dropAfter = target.dropAfter;
+}
+
+function strategyHandlePointerEnd(e) {
+  const state = strategyDragState;
+  if (!state || e.pointerId !== state.pointerId) return;
+  const shouldReorder = state.active && state.targetIndex >= 0;
+  const fromIndex = state.fromIndex;
+  const insertIndex = state.insertIndex;
+  strategyCleanupDrag();
+  if (shouldReorder) {
+    if (!strategyMoveStepToInsertIndex(fromIndex, insertIndex)) {
+      toast("无法移动模块", "固定模块会保持在关键位置");
+      return;
+    }
+    renderStrategies();
+  }
+}
+
+function bindStrategyStepDrag(stepsEl, readonly) {
+  if (!stepsEl || readonly) return;
+  stepsEl.querySelectorAll(".strategy-step").forEach((node) => {
+    node.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      if (strategyIsInteractiveTarget(e.target)) return;
+      const idx = Number(node.dataset.step);
+      const step = strategiesState.draft?.steps?.[idx];
+      if (!step || isStrategyStepFixed(step)) return;
+      strategyCleanupDrag();
+      strategyDragState = {
+        pointerId: e.pointerId,
+        fromIndex: idx,
+        insertIndex: idx,
+        targetIndex: -1,
+        dropAfter: false,
+        node,
+        container: stepsEl,
+        startX: e.clientX,
+        startY: e.clientY,
+        active: false,
+        timer: setTimeout(strategyBeginDrag, 240),
+      };
+      document.addEventListener("pointermove", strategyHandlePointerMove, true);
+      document.addEventListener("pointerup", strategyHandlePointerEnd, true);
+      document.addEventListener("pointercancel", strategyHandlePointerEnd, true);
+    });
+  });
+}
+
+function renderStepParamEditor(step, mod, idx, readonly) {
+  const schema = mod.params_schema || {};
+  const fields = Object.keys(schema);
+  const isCost = step.module_id === "guard.max_discount";
+  const explanation = isCost
+    ? strategyCostExplanation(step.params?.max_discount ?? schema.max_discount?.default, true)
+    : (mod.explanation || mod.description || "此模块暂无详细说明。");
+  return `
+    <div class="strategy-step-params" id="strategy-step-detail-${idx}">
+      <div class="strategy-step-param-head">
+        <div>
+          <span class="strategy-label">参数</span>
+          <strong>${escapeHtml(mod.name || step.module_id)}</strong>
+        </div>
+        <span class="strategy-pill">${escapeHtml(mod.group_label || "自定义规则")}</span>
+      </div>
+      <div class="strategy-step-param-desc" ${isCost ? 'data-cost-explanation="detail"' : ""}>${escapeHtml(explanation)}</div>
+      ${fields.length ? `
+        <div class="strategy-step-param-grid">
+          ${fields.filter((key) => !schema[key].advanced).map((key) => renderParamField(key, schema[key], step.params || {}, readonly, idx)).join("")}
+        </div>
+      ` : `<div class="strategy-no-params">自动执行，无需填写参数。</div>`}
+      ${fields.some((key) => schema[key].advanced) ? `<details class="strategy-advanced"><summary>兼容参数 · 通常无需调整</summary><div class="strategy-step-param-grid">${fields.filter((key) => schema[key].advanced).map((key) => renderParamField(key, schema[key], step.params || {}, readonly, idx)).join("")}</div></details>` : ""}
+    </div>
+  `;
+}
+
+function validateParamValue(meta, value, key) {
+  const type = String(meta?.type || "string").toLowerCase();
+  const label = meta?.label || key;
+  if (type === "integer" || type === "number") {
+    if (value === "" || value === null || value === undefined) {
+      return `${label} 不能为空`;
+    }
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return `${label} 必须是有效数字`;
+    if (type === "integer" && !Number.isInteger(parsed)) return `${label} 必须是整数`;
+    if (meta?.min !== undefined && parsed < Number(meta.min)) return `${label} 不能小于 ${meta.min}`;
+    if (meta?.max !== undefined && parsed > Number(meta.max)) return `${label} 不能大于 ${meta.max}`;
+  }
+  return "";
+}
+
+function validateParamInput(input) {
+  const idx = Number.isInteger(Number(input.dataset.stepIndex)) ? Number(input.dataset.stepIndex) : strategiesState.selectedStep;
+  const step = strategiesState.draft?.steps?.[idx];
+  if (!step) return "";
+  const key = input.dataset.paramKey;
+  const meta = strategyModulesById().get(step.module_id)?.params_schema?.[key] || { type: input.dataset.paramType };
+  const raw = input.type === "checkbox" ? input.checked : input.value.trim();
+  const error = validateParamValue(meta, raw, key);
+  input.setCustomValidity(error);
+  input.setAttribute("aria-invalid", error ? "true" : "false");
+  return error;
+}
+
+function validateDraftBeforeSave(draft) {
+  const modules = strategyModulesById();
+  for (let idx = 0; idx < (draft?.steps || []).length; idx += 1) {
+    const step = draft.steps[idx];
+    const schema = modules.get(step.module_id)?.params_schema || {};
+    const params = step.params || {};
+    for (const [key, meta] of Object.entries(schema)) {
+      if (!Object.prototype.hasOwnProperty.call(params, key)) continue;
+      const error = validateParamValue(meta, params[key], key);
+      if (error) return { stepIndex: idx, key, message: error };
+    }
+  }
+  return null;
+}
+
+function renderParamField(key, meta, params, readonly, stepIndex) {
+  readonly = readonly || !!meta?.read_only;
+  const fallback = meta && Object.prototype.hasOwnProperty.call(meta, "default") ? meta.default : "";
+  const value = Object.prototype.hasOwnProperty.call(params, key) ? params[key] : (fallback ?? "");
+  const type = meta?.type || "string";
+  const label = meta?.label || key.replace(/_/g, " ");
+  const help = key === "max_discount"
+    ? `<small class="strategy-param-help" data-cost-explanation="short">${escapeHtml(strategyCostExplanation(value))}</small>`
+    : (meta?.help ? `<small class="strategy-param-help">${escapeHtml(meta.help)}</small>` : "");
+  const attrs = [
+    `data-step-index="${stepIndex}"`,
+    `data-param-key="${escapeHtml(key)}"`,
+    `data-param-type="${escapeHtml(type)}"`,
+    readonly ? "disabled" : "",
+  ];
+  if (meta?.min !== undefined) attrs.push(`min="${escapeHtml(meta.min)}"`);
+  if (meta?.max !== undefined) attrs.push(`max="${escapeHtml(meta.max)}"`);
+  if (fallback !== "") attrs.push(`placeholder="${escapeHtml(fallback)}"`);
+  if (type === "array") {
+    const text = Array.isArray(value) ? value.join("\n") : "";
+    return `<label class="strategy-param"><span>${escapeHtml(label)}</span><textarea ${attrs.join(" ")}>${escapeHtml(text)}</textarea>${help}</label>`;
+  }
+  if (type === "boolean") {
+    return `<label class="strategy-param strategy-param--check"><input type="checkbox" ${attrs.join(" ")} ${value ? "checked" : ""} /><span>${escapeHtml(label)}</span>${help}</label>`;
+  }
+  const inputType = type === "integer" || type === "number" ? "number" : "text";
+  const step = type === "integer" ? "1" : "any";
+  return `<label class="strategy-param"><span>${escapeHtml(label)}</span><input type="${inputType}" step="${step}" ${attrs.join(" ")} value="${escapeHtml(value ?? "")}" ${inputType === "number" ? "required" : ""} />${help}</label>`;
+}
+
+function updateParam(input) {
+  const idx = Number.isInteger(Number(input.dataset.stepIndex)) ? Number(input.dataset.stepIndex) : strategiesState.selectedStep;
+  const step = strategiesState.draft?.steps?.[idx];
+  if (!step) return;
+  step.params = step.params || {};
+  const key = input.dataset.paramKey;
+  const type = input.dataset.paramType;
+  if (typeof input.setCustomValidity === "function") {
+    input.setCustomValidity("");
+    input.setAttribute("aria-invalid", "false");
+  }
+  if (type === "array") {
+    step.params[key] = input.value.split(/\n/).map((s) => s.trim()).filter(Boolean);
+  } else if (type === "boolean") {
+    step.params[key] = !!input.checked;
+  } else if (type === "integer" || type === "number") {
+    const trimmed = input.value.trim();
+    if (trimmed === "") {
+      step.params[key] = "";
+    } else {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed) && (type !== "integer" || Number.isInteger(parsed))) {
+        step.params[key] = parsed;
+      } else {
+        step.params[key] = trimmed;
+      }
+    }
+  } else {
+    step.params[key] = input.value;
+  }
+  if (key === "max_discount" || key === "target_balance") {
+    document.querySelectorAll(`[data-param-key="${key}"][data-step-index="${idx}"]`).forEach((other) => {
+      if (other !== input) other.value = input.value;
+    });
+    if (key === "max_discount") updateCostExample(input.value);
+  }
+  strategySyncActiveDraftToStore();
+  renderStrategyOverview();
+  renderStrategyList();
+  renderEditorButtons();
+  renderPolicyRuntime();
+}
+
+function defaultParamsForModule(moduleId) {
+  const mod = strategyModulesById().get(moduleId) || {};
+  const schema = mod.params_schema || {};
+  const params = {};
+  Object.keys(schema).forEach((key) => {
+    const meta = schema[key] || {};
+    if (Object.prototype.hasOwnProperty.call(meta, "default")) {
+      params[key] = strategyClone(meta.default);
+    }
+  });
+  return params;
+}
+
+function addStep(moduleId) {
+  if (!strategiesState.draft || strategiesState.draft.origin === "system") return false;
+  const mod = strategyModulesById().get(moduleId);
+  if (!mod) {
+    toast("无法添加模块", "模块不存在");
+    return false;
+  }
+  const status = strategyModuleAddStatus(mod, { allowPricingReplacement: true });
+  if (!status.ok) {
+    toast("无法添加模块", status.reason);
+    return false;
+  }
+  strategiesState.draft.steps = strategiesState.draft.steps || [];
+  let insertIndex = status.replacementIndexes?.length
+    ? Math.min(...status.replacementIndexes)
+    : strategyDefaultInsertIndex(strategiesState.draft);
+  (status.replacementIndexes || [])
+    .toSorted((a, b) => b - a)
+    .forEach((idx) => {
+      strategiesState.draft.steps.splice(idx, 1);
+      if (idx < insertIndex) insertIndex -= 1;
+    });
+  strategiesState.draft.steps.splice(insertIndex, 0, { module_id: moduleId, enabled: true, params: defaultParamsForModule(moduleId) });
+  strategiesState.selectedStep = insertIndex;
+  renderStrategies();
+  if (status.replacementHint) toast("定价模块已替换", status.replacementHint);
+  return true;
+}
+
+async function openModulePicker() {
+  const draft = strategiesState.draft;
+  if (!draft || draft.origin === "system") return;
+  const modules = (strategiesState.modules || []).filter((m) => !m.hidden && (m.strategy_types || []).includes(strategiesState.view));
+  if (!modules.length) {
+    toast("暂无可用模块");
+    return;
+  }
+  const content = document.createElement("div");
+  content.className = "strategy-module-picker";
+  const renderPicker = (keyword = "") => {
+    const kw = keyword.trim().toLowerCase();
+    const filtered = modules.filter((m) => {
+      const text = `${m.id} ${m.name || ""} ${m.description || ""} ${m.category || ""}`.toLowerCase();
+      return !kw || text.includes(kw);
+    });
+    content.querySelector(".strategy-module-picker-list").innerHTML = filtered.map((m) => {
+      const status = strategyModuleAddStatus(m, { allowPricingReplacement: true });
+      const dependencyHint = status.ok ? strategyModuleDependencyHint(m) : "";
+      const hint = status.ok ? (status.replacementHint || dependencyHint) : status.reason;
+      return `
+        <button type="button" class="strategy-module-choice ${status.ok ? "" : "disabled"}" data-module-id="${escapeHtml(m.id)}" data-disabled="${status.ok ? "0" : "1"}" data-reason="${escapeHtml(status.reason || "")}">
+          <span class="strategy-module-id">${escapeHtml(m.id)}</span>
+          <strong>${escapeHtml(m.name || m.id)}</strong>
+          <small>${escapeHtml(m.description || "")}</small>
+          <span class="strategy-module-choice-foot">
+            <em>${escapeHtml(m.category || "module")}</em>
+            ${hint ? `<b class="${status.ok ? "hint" : "blocked"}">${escapeHtml(hint)}</b>` : ""}
+          </span>
+        </button>
+      `;
+    }).join("") || `<div class="strategy-empty">没有匹配的模块。</div>`;
+  };
+  content.innerHTML = `
+    <div class="strategy-module-picker-head">
+      <input type="search" class="strategy-module-search" placeholder="搜索模块名称、分类或 ID" />
+    </div>
+    <div class="strategy-module-picker-list"></div>
+  `;
+  renderPicker();
+  await appModal({
+    title: "添加模块",
+    message: "选择一个模块加入当前策略，添加后可在步骤卡片里编辑参数。",
+    content,
+    width: "760px",
+    actions: [{ label: "取消", value: false, kind: "secondary" }],
+    onOpen: (host, close) => {
+      const search = host.querySelector(".strategy-module-search");
+      search?.addEventListener("input", () => renderPicker(search.value));
+      host.querySelector(".strategy-module-picker-list")?.addEventListener("click", (e) => {
+        const btn = e.target.closest(".strategy-module-choice");
+        if (!btn) return;
+        if (btn.dataset.disabled === "1") {
+          toast("无法添加模块", btn.dataset.reason || "");
+          return;
+        }
+        if (addStep(btn.dataset.moduleId)) close(true);
+      });
+      search?.focus();
+    },
+  });
+}
+
+
+function strategyModuleKindLabel(module) {
+  if (module.origin !== "user") return "内置模块";
+  if (module.module_kind === "declarative") return module.enabled === false ? "声明式 · 已禁用" : "声明式 · 可启用";
+  return "外部代码 · 仅登记";
+}
+
+function strategyModuleMetaLine(module) {
+  const parts = [
+    (module.strategy_types || []).join(" / "),
+    module.category || "module",
+    `最多 ${module.max_instances || 1} 个`,
+  ];
+  if (module.origin === "user" && module.stages?.length) parts.push(`阶段 ${module.stages.join(" / ")}`);
+  if (module.uses_modules?.length) parts.push(`读取 ${module.uses_modules.map(strategyModuleName).join(" / ")}`);
+  return parts.filter(Boolean).join(" · ");
+}
+
+function strategyModuleDataSummary(module) {
+  const outputs = module.data_outputs || {};
+  const keys = Object.keys(outputs);
+  if (!keys.length) return "";
+  return `<small class="strategy-module-data">输出 ${keys.slice(0, 4).map(escapeHtml).join(" / ")}${keys.length > 4 ? " ..." : ""}</small>`;
+}
+
+function renderModulesView() {
+  const box = el("strategy-modules-list");
+  if (!box) return;
+  const keyword = (el("strategy-library-search")?.value || "").trim().toLowerCase();
+  const modules = (strategiesState.modules || []).filter((m) => !m.hidden && (!keyword || `${m.name} ${m.description} ${m.explanation || ""} ${m.group_label || ""} ${m.id}`.toLowerCase().includes(keyword)));
+  box.innerHTML = modules.map((m) => `
+    <details class="strategy-guide-card">
+      <summary><span class="strategy-guide-kind">${(m.strategy_types || []).includes("buy") ? "购入" : "出售"} · ${escapeHtml(m.group_label || "自定义")}</span><strong>${escapeHtml(m.name || m.id)}</strong><span>${escapeHtml(m.description || "")}</span></summary>
+      <div class="strategy-guide-body"><p>${escapeHtml(m.explanation || m.description || "")}</p>
+        ${Object.entries(m.params_schema || {}).map(([key, meta]) => `<div class="strategy-guide-param"><strong>${escapeHtml(meta.label || key)}</strong><span>${escapeHtml(meta.help || "由模块定义此参数的含义。")}</span></div>`).join("")}
+        ${m.origin === "user" ? strategyModuleDataSummary(m) : ""}
+      </div>
+    </details>`).join("") || '<div class="strategy-empty">没有匹配的模块，试试“成本”或“价格”。</div>';
+}
+
+function strategyTemplateLabel(strategy) {
+  if (strategy.origin === "template") return `预设 · ${strategy.name}`;
+  const prefix = strategy.origin === "system" ? "系统" : "自定义";
+  return `${prefix} · ${strategy.name || strategy.id}`;
+}
+
+async function createStrategyDraft() {
+  strategySyncActiveDraftToStore();
+  const type = strategiesState.view === "sell" ? "sell" : "buy";
+  const templates = [...strategiesState.strategies, ...strategiesState.templates].filter((s) => s.strategy_type === type);
+  const current = strategyById(strategiesState.selectedId);
+  const defaultTemplate = (current && current.strategy_type === type ? current : null)
+    || strategyById(strategiesState.active[type])
+    || templates.find((s) => s.origin === "system")
+    || templates[0];
+  const content = document.createElement("div");
+  content.className = "strategy-create-dialog";
+  content.innerHTML = `
+    <label class="strategy-param">
+      <span>策略名称</span>
+      <input type="text" class="strategy-create-name" value="${escapeHtml(`我的${type === "sell" ? "出售" : "购入"}策略`)}" />
+    </label>
+    <div class="strategy-create-options">
+      <button type="button" class="strategy-create-option active" data-mode="template">
+        <strong>从模板新建</strong>
+        <small>复制一个现有策略作为起点</small>
+      </button>
+      <button type="button" class="strategy-create-option" data-mode="blank">
+        <strong>从空白新建</strong>
+        <small>只保留必要的固定模块</small>
+      </button>
+    </div>
+    <label class="strategy-param strategy-template-field">
+      <span>模板</span>
+      <select class="strategy-create-template">
+        ${templates.map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === defaultTemplate?.id ? "selected" : ""}>${escapeHtml(strategyTemplateLabel(s))}</option>`).join("")}
+      </select>
+    </label>
+  `;
+  const result = await appModal({
+    title: `新建${type === "sell" ? "出售" : "购入"}策略`,
+    message: "",
+    content,
+    width: "560px",
+    actions: [
+      { label: "取消", value: false, kind: "secondary" },
+      { label: "创建草稿", value: true, kind: "primary" },
+    ],
+    onOpen: (host) => {
+      const options = Array.from(host.querySelectorAll(".strategy-create-option"));
+      const templateField = host.querySelector(".strategy-template-field");
+      const templateSelect = host.querySelector(".strategy-create-template");
+      const syncMode = (mode) => {
+        if (templateField) templateField.classList.toggle("muted", mode === "blank");
+        if (templateSelect) templateSelect.disabled = mode === "blank";
+      };
+      options.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          options.forEach((item) => item.classList.toggle("active", item === btn));
+          syncMode(btn.dataset.mode || "template");
+        });
+      });
+      syncMode("template");
+      host.querySelector(".strategy-create-name")?.focus();
+    },
+  });
+  if (!result) return;
+  const mode = content.querySelector(".strategy-create-option.active")?.dataset.mode || "template";
+  const name = (content.querySelector(".strategy-create-name")?.value || "").trim();
+  if (!name) {
+    toast("策略名称不能为空");
+    return;
+  }
+  const templateId = content.querySelector(".strategy-create-template")?.value || defaultTemplate?.id || "";
+  const base = mode === "template" ? templates.find((s) => s.id === templateId) : null;
+  const draft = base
+    ? strategyClone(base)
+    : { strategy_type: type, origin: "custom", readonly: false, description: "从空白策略新建", steps: strategyBlankSteps(type) };
+  delete draft.id;
+  draft.name = name;
+  draft.origin = "custom";
+  draft.readonly = false;
+  draft.strategy_type = type;
+  draft.description = base ? `由「${base.name || base.id}」新建` : draft.description;
+  draft._local_id = strategyLocalDraftId(type);
+  strategyEnsureRequiredSteps(draft);
+  strategiesState.draft = draft;
+  strategiesState.selectedId = draft._local_id;
+  strategiesState.draftSnapshot = "";
+  strategiesState.selectedStep = 0;
+  strategySyncActiveDraftToStore();
+  renderStrategies();
+}
+
+async function saveStrategyDraft() {
+  const draft = strategiesState.draft;
+  if (!draft || strategiesState.saving) return false;
+  const draftError = validateDraftBeforeSave(draft);
+  if (draftError) {
+    const step = draft.steps?.[draftError.stepIndex];
+    if (step) {
+      strategiesState.expandedGroups[strategyRuleGroupKey(step, draft)] = true;
+      strategiesState.selectedStep = draftError.stepIndex;
+      renderStrategies();
+      const badInput = document.querySelector(`[data-param-key="${draftError.key}"][data-step-index="${draftError.stepIndex}"]`);
+      if (badInput) {
+        badInput.setCustomValidity(draftError.message);
+        badInput.setAttribute("aria-invalid", "true");
+        badInput.focus();
+        if (typeof badInput.reportValidity === "function") badInput.reportValidity();
+      }
+    }
+    toast("保存失败", draftError.message);
+    return false;
+  }
+  const invalid = Array.from(document.querySelectorAll("#strategy-policy-summary input, #strategy-steps input")).find((input) => !input.checkValidity());
+  if (invalid) { invalid.reportValidity(); return false; }
+  strategiesState.saving = true;
+  renderEditorButtons();
+  const oldKey = strategyKeyOf(draft);
+  const keepStep = strategiesState.selectedStep;
+  try {
+    strategyEnsureRequiredSteps(draft);
+    const payload = strategyClone(draft);
+    delete payload._local_id;
+    const res = await fetchJson(API + "/strategies", { method: "POST", body: JSON.stringify({ strategy: payload }) });
+    if (!res.ok) throw new Error(res.error || "保存失败");
+    toast("策略已保存", draft.strategy_type === "buy" && strategiesState.active.buy === draft.id ? "运行中的任务将在下一检查点采用新设置。" : (draft.strategy_type === "buy" ? "启用此策略后，任务会采用已保存设置。" : "出售策略用于后续上架；现有挂单由自动调价设置管理。"));
+    delete strategiesState.draftsByKey[oldKey];
+    delete strategiesState.draftsByKey[res.strategy.id];
+    strategiesState.draft = null;
+    strategiesState.draftSnapshot = "";
+    strategiesState.loaded = false;
+    strategiesState.selectedId = res.strategy.id;
+    if (res.strategy.strategy_type === "buy" || res.strategy.strategy_type === "sell") {
+      strategiesState.selectedByType[res.strategy.strategy_type] = res.strategy.id;
+    }
+    await loadStrategies(true);
+    if (Number.isInteger(keepStep) && keepStep >= 0 && keepStep < (strategiesState.draft?.steps || []).length) {
+      strategiesState.selectedStep = keepStep;
+      const keptStep = strategiesState.draft.steps[keepStep];
+      if (keptStep) strategiesState.expandedGroups[strategyRuleGroupKey(keptStep, strategiesState.draft)] = true;
+      strategySyncActiveDraftToStore();
+      renderStrategies();
+    }
+    return true;
+  } catch (e) {
+    strategySyncActiveDraftToStore();
+    toast("保存失败", e.message || "");
+    return false;
+  } finally {
+    strategiesState.saving = false;
+    renderEditorButtons();
+  }
+}
+
+async function copyCurrentStrategy() {
+  const draft = strategiesState.draft;
+  if (!draft) return;
+  if (!(await strategyConfirm("复制策略后会生成一份可编辑的自定义策略。自定义策略可能影响自动交易，请先核对参数与风险。"))) return;
+  const copy = strategyClone(draft);
+  delete copy.id;
+  copy.origin = "custom";
+  copy.readonly = false;
+  copy.name = `${draft.name} 副本`;
+  strategiesState.draft = copy;
+  await saveStrategyDraft();
+}
+
+async function resetSystemStrategyDefaults() {
+  const draft = strategiesState.draft;
+  if (!draft || draft.origin !== "system") return;
+  const ok = await appConfirm(
+    "将把当前系统策略的所有模块参数恢复为内置默认值，并立即保存到配置。系统策略的模块结构不会改变。",
+    { title: "恢复默认参数", confirmText: "恢复并保存", danger: true, width: "520px" },
+  );
+  if (!ok) return;
+  strategyResetParamsToDefaults(draft);
+  renderStrategies();
+  await saveStrategyDraft();
+}
+
+function strategyStableValue(value) {
+  if (Array.isArray(value)) return value.map(strategyStableValue);
+  if (value && typeof value === "object") {
+    return Object.keys(value).sort().reduce((out, key) => {
+      out[key] = strategyStableValue(value[key]);
+      return out;
+    }, {});
+  }
+  return value;
+}
+
+function strategyStableString(value) {
+  return JSON.stringify(strategyStableValue(value ?? null));
+}
+
+function strategyParamLabel(moduleId, key) {
+  const schema = strategyModulesById().get(moduleId)?.params_schema || {};
+  return schema[key]?.label || key.replace(/_/g, " ");
+}
+
+function strategyFormatParamValue(value) {
+  if (Array.isArray(value)) return value.length ? value.join("、") : "空";
+  if (value === undefined) return "未设置";
+  if (value === null) return "空";
+  if (typeof value === "boolean") return value ? "开启" : "关闭";
+  return String(value);
+}
+
+function strategyEnabledSteps(strategy) {
+  return (strategy?.steps || []).filter((step) => step.enabled !== false);
+}
+
+function strategyStepMap(strategy) {
+  const map = new Map();
+  (strategy?.steps || []).forEach((step) => {
+    if (!map.has(step.module_id)) map.set(step.module_id, step);
+  });
+  return map;
+}
+
+function strategyParamDiffLine(moduleId, beforeParams = {}, afterParams = {}) {
+  const keys = Array.from(new Set([...Object.keys(beforeParams || {}), ...Object.keys(afterParams || {})]));
+  const changed = keys.filter((key) => strategyStableString(beforeParams?.[key]) !== strategyStableString(afterParams?.[key]));
+  if (!changed.length) return "";
+  const detail = changed.slice(0, 3).map((key) => {
+    const before = strategyFormatParamValue(beforeParams?.[key]);
+    const after = strategyFormatParamValue(afterParams?.[key]);
+    return `${strategyParamLabel(moduleId, key)}：${before} → ${after}`;
+  }).join("；");
+  return changed.length > 3 ? `${detail}；另 ${changed.length - 3} 项` : detail;
+}
+
+function strategyBuildActivationDiff(fromStrategy, toStrategy) {
+  const rows = [];
+  const fromEnabled = strategyEnabledSteps(fromStrategy);
+  const toEnabled = strategyEnabledSteps(toStrategy);
+  const fromIds = fromEnabled.map((step) => step.module_id);
+  const toIds = toEnabled.map((step) => step.module_id);
+  const fromSet = new Set(fromIds);
+  const toSet = new Set(toIds);
+  const added = toIds.filter((id) => !fromSet.has(id));
+  const removed = fromIds.filter((id) => !toSet.has(id));
+  if (!fromStrategy) {
+    rows.push({ kind: "info", title: "当前没有启用策略作为对比", detail: "将直接启用所选策略。" });
+  }
+  if (added.length) {
+    rows.push({ kind: "add", title: "新增启用模块", detail: added.map(strategyModuleName).join("、") });
+  }
+  if (removed.length) {
+    rows.push({ kind: "remove", title: "移除启用模块", detail: removed.map(strategyModuleName).join("、") });
+  }
+  const sharedFrom = fromIds.filter((id) => toSet.has(id));
+  const sharedTo = toIds.filter((id) => fromSet.has(id));
+  if (sharedFrom.length > 1 && strategyStableString(sharedFrom) !== strategyStableString(sharedTo)) {
+    rows.push({ kind: "order", title: "模块顺序变化", detail: sharedTo.map(strategyModuleName).join(" → ") });
+  }
+  const beforeMap = strategyStepMap(fromStrategy);
+  const afterMap = strategyStepMap(toStrategy);
+  const paramRows = [];
+  for (const [moduleId, afterStep] of afterMap.entries()) {
+    const beforeStep = beforeMap.get(moduleId);
+    if (!beforeStep) continue;
+    const line = strategyParamDiffLine(moduleId, beforeStep.params || {}, afterStep.params || {});
+    if (line) paramRows.push(`${strategyModuleName(moduleId)}：${line}`);
+  }
+  paramRows.slice(0, 5).forEach((detail) => {
+    rows.push({ kind: "param", title: "参数变化", detail });
+  });
+  if (paramRows.length > 5) {
+    rows.push({ kind: "param", title: "更多参数变化", detail: `还有 ${paramRows.length - 5} 个模块的参数发生变化。` });
+  }
+  if (!rows.length) {
+    rows.push({ kind: "same", title: "无明显差异", detail: "模块结构和参数与当前启用策略一致。" });
+  }
+  return rows;
+}
+
+function strategyActivationDiffContent(draft) {
+  const activeId = strategiesState.active[draft.strategy_type] || "";
+  const activeStrategy = strategyById(activeId);
+  const rows = strategyBuildActivationDiff(activeStrategy, draft);
+  const content = document.createElement("div");
+  content.className = "strategy-activation-diff";
+  content.innerHTML = `
+    <div class="strategy-activation-target">
+      <span>当前启用</span>
+      <strong>${escapeHtml(activeStrategy?.name || activeId || "未启用")}</strong>
+      <span>即将启用</span>
+      <strong>${escapeHtml(draft.name || draft.id)}</strong>
+    </div>
+    <div class="strategy-activation-diff-list">
+      ${rows.map((row) => `
+        <div class="strategy-activation-diff-row ${escapeHtml(row.kind)}">
+          <strong>${escapeHtml(row.title)}</strong>
+          <span>${escapeHtml(row.detail)}</span>
+        </div>
+      `).join("")}
+    </div>
+  `;
+  return content;
+}
+
+function confirmStrategyActivation(draft) {
+  const custom = draft.origin !== "system";
+  return appModal({
+    title: custom ? "启用自定义策略" : "启用系统策略",
+    message: custom
+      ? "自定义策略会直接影响自动买入或出售，可能造成亏损、误买、误卖或错过交易机会。请确认你已理解风险，并从真实检查记录完成策略预演。"
+      : "启用系统策略会切换当前自动交易行为。请确认下方差异。",
+    content: strategyActivationDiffContent(draft),
+    variant: "warning",
+    width: "680px",
+    actions: [
+      { label: "取消", value: false, kind: "secondary" },
+      { label: custom ? "我理解风险并启用" : "确认启用", value: true, kind: "primary" },
+    ],
+  });
+}
+
+async function activateCurrentStrategy() {
+  const draft = strategiesState.draft;
+  if (!draft) return;
+  if (!(await confirmStrategyActivation(draft))) return;
+  try {
+    if ((draft.origin !== "system" || strategyHasUnsavedChanges()) && !(await saveStrategyDraft())) return;
+    const id = strategiesState.draft?.id || strategiesState.selectedId;
+    if (!id) throw new Error("策略尚未保存");
+    const res = await fetchJson(API + `/strategies/${encodeURIComponent(id)}/activate`, {
+      method: "POST",
+      body: JSON.stringify({ risk_confirmed: true }),
+    });
+    if (!res.ok) throw new Error(res.error || "启用失败");
+    toast("策略已启用", draft.strategy_type === "buy" ? "运行中的任务将在下一检查点重新筛选，无需重启。" : "后续上架使用此策略；现有挂单由自动调价设置管理。");
+    strategiesState.loaded = false;
+    strategiesState.selectedId = id;
+    await loadStrategies(true);
+  } catch (e) {
+    toast("启用失败", e.message || "");
+  }
+}
+
+async function deleteCurrentStrategy() {
+  const draft = strategiesState.draft;
+  if (!draft || draft.origin === "system") return;
+  if (!(await appConfirm(`确定删除策略「${draft.name}」？`, { title: "删除策略", danger: true, confirmText: "删除" }))) return;
+  if (!draft.id) {
+    toast("草稿已丢弃");
+    strategiesState.draft = null;
+    strategiesState.selectedId = "";
+    selectStrategyDraft(strategiesState.active[strategiesState.view] || "", false);
+    renderStrategies();
+    return;
+  }
+  try {
+    const res = await fetchJson(API + `/strategies/${encodeURIComponent(draft.id)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error(res.error || "删除失败");
+    toast("策略已删除");
+    strategiesState.loaded = false;
+    strategiesState.selectedId = "";
+    await loadStrategies(true);
+  } catch (e) {
+    toast("删除失败", e.message || "");
+  }
+}
+
+async function exportCurrentStrategy() {
+  const draft = strategiesState.draft;
+  if (!draft) return;
+  try {
+    let payload = strategyClone(draft);
+    delete payload._local_id;
+    if (draft.id) {
+      const res = await fetchJson(API + `/strategies/${encodeURIComponent(draft.id)}/export`);
+      if (res.ok) payload = res.strategy;
+    }
+    downloadJson(`${draft.name || "strategy"}.json`, payload);
+  } catch (e) {
+    toast("导出失败", e.message || "");
+  }
+}
+
+function downloadJson(filename, payload) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename.replace(/[\\/:*?"<>|]/g, "_");
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function importStrategyFile(file) {
+  if (!file) return;
+  if (!(await strategyConfirm("导入策略会保存为草稿，不会自动启用。请在启用前检查模块和参数。"))) return;
+  try {
+    const json = JSON.parse(await file.text());
+    const res = await fetchJson(API + "/strategies/import", {
+      method: "POST",
+      body: JSON.stringify({ strategy: json }),
+    });
+    if (!res.ok) throw new Error(res.error || "导入失败");
+    toast("策略已导入", "已保存为自定义草稿");
+    strategiesState.view = res.strategy.strategy_type || strategiesState.view;
+    strategiesState.selectedId = res.strategy.id;
+    strategiesState.loaded = false;
+    await loadStrategies(true);
+  } catch (e) {
+    toast("导入失败", e.message || "");
+  } finally {
+    const input = el("strategy-import-file");
+    if (input) input.value = "";
+  }
+}
+
+
+async function importStrategyModuleFile(file) {
+  if (!file) return;
+  if (!(await strategyConfirm("导入用户模块会进入模块库。声明式规则可在策略中启用；带 code/source/entrypoint 的外部代码模块只登记展示，不会执行。"))) return;
+  try {
+    const json = JSON.parse(await file.text());
+    const res = await fetchJson(API + "/strategy-modules/import", {
+      method: "POST",
+      body: JSON.stringify({ manifest: json }),
+    });
+    if (!res.ok) throw new Error(res.error || "导入失败");
+    toast("模块已导入", res.module?.module_kind === "declarative" ? "声明式模块可加入自定义策略" : "外部代码模块仅登记展示");
+    strategiesState.loaded = false;
+    await loadStrategies(true);
+  } catch (e) {
+    toast("模块导入失败", e.message || "");
+  } finally {
+    const input = el("strategy-module-import-file");
+    if (input) input.value = "";
+  }
+}
+
+function bindStrategyEvents() {
+  const tabs = Array.from(document.querySelectorAll(".strategy-tab"));
+  tabs.forEach((btn, idx) => {
+    btn.addEventListener("click", () => switchStrategyView(btn.dataset.strategyView));
+    btn.addEventListener("keydown", (e) => {
+      let nextIdx = -1;
+      if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = tabs.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        const target = tabs[nextIdx];
+        target.focus();
+        switchStrategyView(target.dataset.strategyView);
+      }
+    });
+  });
+  el("strategy-btn-refresh")?.addEventListener("click", () => {
+    loadStrategies(true);
+  });
+  el("strategy-btn-export")?.addEventListener("click", exportCurrentStrategy);
+  if (isStrategyConsole()) {
+    const hint = document.querySelector(".strategy-hero p");
+    if (hint) hint.textContent = "查看已保存的规则和历史检查记录。当前选择仅表示已保存的设置。";
+    return;
+  }
+  el("strategy-btn-new")?.addEventListener("click", createStrategyDraft);
+  el("strategy-btn-copy")?.addEventListener("click", copyCurrentStrategy);
+  el("strategy-btn-reset-defaults")?.addEventListener("click", resetSystemStrategyDefaults);
+  el("strategy-btn-save")?.addEventListener("click", saveStrategyDraft);
+  el("strategy-btn-activate")?.addEventListener("click", activateCurrentStrategy);
+  el("strategy-btn-delete")?.addEventListener("click", deleteCurrentStrategy);
+  el("strategy-btn-add-step")?.addEventListener("click", openModulePicker);
+  el("strategy-btn-import")?.addEventListener("click", async () => {
+    if (await strategyConfirmLeave()) el("strategy-import-file")?.click();
+  });
+  el("strategy-import-file")?.addEventListener("change", (e) => importStrategyFile(e.target.files?.[0]));
+  el("strategy-btn-import-module")?.addEventListener("click", () => el("strategy-module-import-file")?.click());
+  el("strategy-module-import-file")?.addEventListener("change", (e) => importStrategyModuleFile(e.target.files?.[0]));
+}
+
+window.strategyConfirmLeave = strategyConfirmLeave;
+window.addEventListener("beforeunload", (e) => {
+  if (!strategyAnyUnsavedChanges()) return;
+  e.preventDefault();
+  e.returnValue = "";
+});
+
+document.addEventListener("DOMContentLoaded", () => {
+  ensureStrategySummaryStylesheet();
+  bindStrategyEvents();
+  el("strategy-library-search")?.addEventListener("input", renderModulesView);
+  setInterval(refreshStrategyRuntime, 3000);
+});

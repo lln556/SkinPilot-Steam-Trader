@@ -1,0 +1,62 @@
+.strategy-tabs { flex-wrap: wrap; max-width: 100%; }
+#price-comparison { min-width: 0; max-width: 100%; }
+.compare-head, .compare-controls {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.compare-head { justify-content: space-between; }
+#price-comparison h3 { margin: 4px 0; font-size: 18px; }
+#price-comparison p, #compare-count {
+  color: var(--text-secondary); font-size: 13px; line-height: 1.65; margin: 0;
+}
+#price-comparison #compare-status { margin-top: 12px; }
+#compare-summary {
+  margin: 16px 0 10px; display: grid; grid-template-columns: repeat(3, 1fr);
+  border-block: 1px solid var(--border-color);
+}
+#compare-summary div { display: grid; gap: 5px; padding: 14px 6px; }
+#compare-summary span { font-size: 12px; color: var(--text-secondary); }
+#compare-summary strong { font-size: 23px; font-variant-numeric: tabular-nums; }
+#compare-summary div:last-child strong, .compare-table small.compare-pass { color: var(--success-text); }
+.compare-controls { margin: 16px 0 12px; }
+.compare-controls :is(input, select) {
+  border-radius: var(--radius-sm); border: 1px solid var(--border-color);
+  padding: 9px 10px; background: var(--bg-input); color: var(--text-primary);
+  font: inherit; font-size: 13px; width: auto; max-width: 100%;
+}
+.compare-controls input { flex: 1 1 220px; min-width: 0; }
+.compare-table { max-height: 60vh; overflow: auto; }
+.compare-table table {
+  border-spacing: 0; border-collapse: separate; width: 100%; font-size: 13px;
+  text-align: left; font-variant-numeric: tabular-nums;
+}
+.compare-table :is(th, td) {
+  border-bottom: 1px solid var(--border-color); text-align: left;
+  padding: 12px 9px; vertical-align: top; white-space: nowrap;
+}
+.compare-table thead th {
+  position: sticky; top: 0; z-index: 4; font-size: 12px;
+  color: var(--text-secondary); background: var(--bg-input);
+}
+.compare-table tbody th { white-space: normal; min-width: 165px; max-width: 260px; overflow-wrap: anywhere; }
+.compare-table small { display: block; color: var(--text-secondary); font-size: 12px; font-weight: 400; margin-top: 4px; }
+.compare-table .compare-low { color: var(--accent); background: var(--accent-soft); }
+@media (min-width: 721px) {
+  .compare-table thead th:first-child { left: 0; z-index: 5; }
+  .compare-table tbody th { position: sticky; left: 0; top: auto; z-index: 1; background: var(--bg-surface); }
+}
+@media (max-width: 720px) {
+  .compare-table tbody th { position: static; }
+  .strategy-tabs .strategy-tab { padding: 8px 7px; }
+  .compare-table table, .compare-table tbody { display: block; }
+  .compare-table thead { display: none; }
+  .compare-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 2px solid var(--border-color); }
+  .compare-table tbody th, .compare-table [colspan] { grid-column: 1 / -1; max-width: none; }
+  .compare-table td { white-space: normal; }
+  .compare-table td::before { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 5px; }
+  .compare-table td:nth-child(2)::before { content: "Steam"; }
+  .compare-table td:nth-child(3)::before { content: "BUFF"; }
+  .compare-table td:nth-child(4)::before { content: "C5"; }
+  .compare-table td:nth-child(5)::before { content: "悠悠有品"; }
+  .compare-table td:nth-child(6)::before { content: "ECO"; }
+  .compare-table td:nth-child(7)::before { content: "比 BUFF 低"; }
+}

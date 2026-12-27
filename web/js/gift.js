@@ -1,0 +1,505 @@
+; (function () {
+    'use strict';
+    let allFriends = [];
+    let selectedFriend = null;
+    let selectedEdition = null;
+    let pollTimer = null;
+    let accountId = '';
+    let lastTaskId = null;
+    let pendingId = '';
+    let loadingTask = false;
+    let requestEpoch = 0;
+    let walletInfo = null;
+    const elFetchFriends = el('btn-gift-fetch-friends');
+    const elFriendsLoading = el('gift-friends-loading');
+    const elFriendsGrid = el('gift-friends-grid');
+    const elFriendsEmpty = el('gift-friends-empty');
+    const elFriendsCount = el('gift-friends-count');
+    const elFriendSearch = el('gift-friend-search');
+    const elSelectedFriend = el('gift-selected-friend');
+    const elSelAvatar = el('gift-sel-avatar');
+    const elSelAvatarPH = el('gift-sel-avatar-placeholder');
+    const elSelName = el('gift-sel-name');
+    const elSelId = el('gift-sel-id');
+    const elClearFriend = el('btn-gift-clear-friend');
+    const elStoreUrl = el('gift-store-url');
+    const elFetchEditions = el('btn-gift-fetch-editions');
+    const elEditionsLoading = el('gift-editions-loading');
+    const elGamePreview = el('gift-game-preview');
+    const elGameImg = el('gift-game-img');
+    const elGameTitle = el('gift-game-title');
+    const elGameAppid = el('gift-game-appid');
+    const elEditionsList = el('gift-editions-list');
+    const elSendInfo = el('gift-send-info');
+    const elSendBtn = el('btn-gift-send');
+    const elProgressPanel = el('gift-progress-panel');
+    const elProgressSpinner = el('gift-progress-spinner');
+    const elProgressTitle = el('gift-progress-title-text');
+    const elProgressSteps = el('gift-progress-steps');
+    const elProgressResult = el('gift-progress-result');
+    const elProgressResIcon = el('gift-progress-result-icon');
+    const elProgressResMsg = el('gift-progress-result-msg');
+    const elProgressClose = el('btn-gift-progress-close');
+    function showToast(msg, type = 'info') {
+        if (typeof toast === 'function') {
+            toast(msg, '', 3500, type);
+        }
+    }
+    function setHidden(node, hidden) {
+        if (!node) return;
+        node.classList.toggle('hidden', hidden);
+    }
+    function updateSendButton() {
+        el('gift-send-label').textContent = pendingId ? '查看原交易' : '发送礼物';
+        if (pendingId) {
+            elSendBtn.disabled = false;
+            elSendInfo.textContent = '有一笔赠礼尚未核实。收起进度不会取消交易。';
+            return;
+        }
+        const ready = accountId && !loadingTask && selectedFriend && selectedEdition;
+        elSendBtn.disabled = !ready;
+        if (ready) {
+            const priceStr = selectedEdition.price ? ` (${selectedEdition.price})` : '';
+            elSendInfo.textContent = `准备向「${selectedFriend.name}」赠送「${selectedEdition.name}」${priceStr}`;
+            elSendInfo.className = 'gift-send-info gift-send-info--ready';
+        } else if (selectedFriend && !selectedEdition) {
+            elSendInfo.textContent = `已选好友：${selectedFriend.name}，请选择商品版本`;
+            elSendInfo.className = 'gift-send-info';
+        } else {
+            elSendInfo.textContent = '请选择好友和商品';
+            elSendInfo.className = 'gift-send-info';
+        }
+    }
+    async function fetchBalance() {
+        const elBalance = el('gift-wallet-balance');
+        const elBalanceWrap = el('gift-wallet-wrap');
+        if (!elBalance || !elBalanceWrap) return;
+        elBalance.textContent = '获取中...';
+        elBalanceWrap.className = 'gift-wallet-wrap gift-wallet-loading';
+        try {
+            const res = await fetch('/api/gift/balance');
+            const data = await res.json();
+            if (data.ok) {
+                walletInfo = data;
+                elBalance.textContent = data.balance_display;
+                elBalanceWrap.className = 'gift-wallet-wrap gift-wallet-ok';
+            } else {
+                elBalance.textContent = '获取失败';
+                elBalanceWrap.className = 'gift-wallet-wrap gift-wallet-error';
+            }
+        } catch {
+            elBalance.textContent = '网络错误';
+            elBalanceWrap.className = 'gift-wallet-wrap gift-wallet-error';
+        }
+    }
+    window.openGiftWorkspace = () => {
+        fetchBalance();
+        if (!pendingId) restoreGift();
+    };
+    function renderFriends(list) {
+        elFriendsGrid.replaceChildren();
+        if (!list || list.length === 0) {
+            setHidden(elFriendsEmpty, false);
+            return;
+        }
+        setHidden(elFriendsEmpty, true);
+        list.forEach(friend => {
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = 'gift-friend-card';
+            card.dataset.steamid = friend.steamid;
+            const isSelected = !!(selectedFriend && selectedFriend.steamid === friend.steamid);
+            card.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+            if (isSelected) card.classList.add('selected');
+            const hasAvatar = friend.avatar && friend.avatar.length > 10;
+            card.innerHTML = `
+        <div class="gift-friend-avatar">
+          ${hasAvatar
+                    ? `<img src="${escapeHtml(friend.avatar)}" alt="" loading="lazy" data-img-fallback="next">`
+                    : ''}
+          <div class="gift-friend-avatar-fallback" style="${hasAvatar ? 'display:none' : ''}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+          </div>
+        </div>
+        <div class="gift-friend-info">
+          <div class="gift-friend-name" title="${escapeHtml(friend.name)}">${escapeHtml(friend.name)}</div>
+          <div class="gift-friend-id">${escapeHtml(friend.steamid)}</div>
+        </div>
+        <div class="gift-friend-check" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="14" height="14"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        </div>
+      `;
+            card.addEventListener('click', () => selectFriend(friend));
+            elFriendsGrid.appendChild(card);
+        });
+    }
+    function selectFriend(friend) {
+        selectedFriend = friend;
+        document.querySelectorAll('.gift-friend-card').forEach(c => {
+            const active = c.dataset.steamid === friend.steamid;
+            c.classList.toggle('selected', active);
+            c.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        setHidden(elSelectedFriend, false);
+        elSelName.textContent = friend.name;
+        elSelId.textContent = friend.steamid;
+        if (friend.avatar && friend.avatar.length > 10) {
+            elSelAvatar.src = friend.avatar;
+            setHidden(elSelAvatar, false);
+            setHidden(elSelAvatarPH, true);
+        } else {
+            setHidden(elSelAvatar, true);
+            setHidden(elSelAvatarPH, false);
+        }
+        updateSendButton();
+    }
+    elClearFriend && elClearFriend.addEventListener('click', () => {
+        selectedFriend = null;
+        setHidden(elSelectedFriend, true);
+        document.querySelectorAll('.gift-friend-card').forEach(c => {
+            c.classList.remove('selected');
+            c.setAttribute('aria-pressed', 'false');
+        });
+        updateSendButton();
+    });
+    elFriendSearch && elFriendSearch.addEventListener('input', () => {
+        const q = elFriendSearch.value.trim().toLowerCase();
+        if (!q) { renderFriends(allFriends); return; }
+        renderFriends(allFriends.filter(f =>
+            f.name.toLowerCase().includes(q) || f.steamid.includes(q)
+        ));
+    });
+    elFetchFriends && elFetchFriends.addEventListener('click', async () => {
+        setHidden(elFriendsLoading, false);
+        setHidden(elFriendsEmpty, true);
+        elFriendsGrid.replaceChildren();
+        elFetchFriends.disabled = true;
+        try {
+            const res = await fetch('/api/gift/friends');
+            const data = await res.json();
+            if (!data.ok) {
+                showToast(data.error || '获取好友失败', 'error');
+                setHidden(elFriendsEmpty, false);
+                return;
+            }
+            allFriends = data.friends || [];
+            elFriendsCount.textContent = allFriends.length;
+            if (allFriends.length === 0) {
+                setHidden(elFriendsEmpty, false);
+                showToast('好友列表为空', 'warn');
+            } else {
+                renderFriends(allFriends);
+                showToast(`已加载 ${allFriends.length} 位好友`, 'success');
+            }
+        } catch (e) {
+            showToast('网络错误：' + e.message, 'error');
+            setHidden(elFriendsEmpty, false);
+        } finally {
+            setHidden(elFriendsLoading, true);
+            elFetchFriends.disabled = false;
+        }
+    });
+    function renderEditions(editions) {
+        elEditionsList.replaceChildren();
+        selectedEdition = null;
+        updateSendButton();
+        if (!editions || editions.length === 0) {
+            elEditionsList.innerHTML = '<div class="gift-editions-empty">未找到可购买的版本，请确认链接有效且该游戏支持赠礼</div>';
+            return;
+        }
+        editions.forEach((ed, idx) => {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'gift-edition-item';
+            item.setAttribute('aria-pressed', 'false');
+            let priceHtml = '';
+            if (ed.price) {
+                const hasDiscount = ed.discount_pct && ed.discount_pct !== '0%';
+                if (hasDiscount) {
+                    priceHtml = `
+            <div class="gift-edition-price">
+              <span class="gift-price-badge">${escapeHtml(ed.discount_pct)}</span>
+              <span class="gift-price-original">${escapeHtml(ed.original_price)}</span>
+              <span class="gift-price-final">${escapeHtml(ed.price)}</span>
+            </div>`;
+                } else {
+                    priceHtml = `<div class="gift-edition-price"><span class="gift-price-final">${escapeHtml(ed.price)}</span></div>`;
+                }
+            }
+            item.innerHTML = `
+        <div class="gift-edition-radio" aria-hidden="true">
+          <div class="gift-edition-dot"></div>
+        </div>
+        <div class="gift-edition-details">
+          <div class="gift-edition-name">${escapeHtml(ed.name)}</div>
+          <div class="gift-edition-meta">${ed.type === 'bundleid' ? '捆绑包' : '标准包'} · ID: ${escapeHtml(ed.id)}</div>
+        </div>
+        ${priceHtml}
+        <svg class="gift-edition-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="16" height="16" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+      `;
+            item.addEventListener('click', () => {
+                document.querySelectorAll('.gift-edition-item').forEach(i => {
+                    i.classList.remove('selected');
+                    i.setAttribute('aria-pressed', 'false');
+                });
+                item.classList.add('selected');
+                item.setAttribute('aria-pressed', 'true');
+                selectedEdition = ed;
+                updateSendButton();
+            });
+            elEditionsList.appendChild(item);
+            if (idx === 0) item.click();
+        });
+    }
+    elFetchEditions && elFetchEditions.addEventListener('click', async () => {
+        const url = elStoreUrl.value.trim();
+        if (!url) { showToast('请输入 Steam 商店链接', 'warn'); return; }
+        if (!url.includes('store.steampowered.com/app/')) {
+            showToast('链接格式不正确，需包含 store.steampowered.com/app/', 'warn');
+            return;
+        }
+        setHidden(elEditionsLoading, false);
+        setHidden(elGamePreview, true);
+        elEditionsList.replaceChildren();
+        selectedEdition = null;
+        elFetchEditions.disabled = true;
+        try {
+            const res = await fetch('/api/gift/editions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ store_url: url }),
+            });
+            const data = await res.json();
+            if (!data.ok) {
+                showToast(data.error || '获取商品失败', 'error');
+                return;
+            }
+            if (data.title) {
+                elGameTitle.textContent = data.title;
+                elGameAppid.textContent = `App ID: ${data.app_id}`;
+                if (data.image) elGameImg.src = data.image;
+                setHidden(elGamePreview, false);
+            }
+            renderEditions(data.editions);
+            if ((data.editions || []).length > 0) {
+                showToast(`已找到 ${data.editions.length} 个版本`, 'success');
+            }
+        } catch (e) {
+            showToast('网络错误：' + e.message, 'error');
+        } finally {
+            setHidden(elEditionsLoading, true);
+            elFetchEditions.disabled = false;
+            updateSendButton();
+        }
+    });
+    const STEP_LABELS = [
+        '获取鉴权令牌',
+        '检查购物车',
+        '加入购物车',
+        '核实商品版本',
+        '设定赠礼目标',
+        '执行最终结账',
+    ];
+    function initProgressSteps() {
+        elProgressSteps.replaceChildren();
+        STEP_LABELS.forEach((label, i) => {
+            const step = document.createElement('div');
+            step.className = 'gift-progress-step';
+            step.id = `gift-step-${i}`;
+            step.innerHTML = `
+        <div class="gift-step-icon gift-step-icon--wait" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><circle cx="12" cy="12" r="10"></circle></svg>
+        </div>
+        <div class="gift-step-label">${label}</div>
+        <div class="gift-step-msg" id="gift-step-msg-${i}"></div>
+      `;
+            elProgressSteps.appendChild(step);
+        });
+    }
+    function updateStep(stepN, msg, status) {
+        const stepEl = el(`gift-step-${stepN}`);
+        if (!stepEl) return;
+        const icon = stepEl.querySelector('.gift-step-icon');
+        const msgEl = el(`gift-step-msg-${stepN}`);
+        icon.className = `gift-step-icon gift-step-icon--${status}`;
+        if (status === 'running') {
+            icon.innerHTML = '<div class="gift-step-spinner"></div>';
+        } else if (status === 'ok') {
+            icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="14" height="14"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+        } else if (status === 'error') {
+            icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="14" height="14"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+        } else {
+            icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><circle cx="12" cy="12" r="10"></circle></svg>';
+        }
+        if (msg && msgEl) msgEl.textContent = msg;
+    }
+    function renderGift(task) {
+        const progress = Array.isArray(task.progress) ? task.progress : [];
+        for (const p of progress) {
+            if (typeof p.step !== 'number') continue;
+            updateStep(p.step, p.msg || '', p.done && !p.ok ? 'error' : 'ok');
+        }
+        const running = task.status === 'running';
+        const unknown = task.status === 'unknown';
+        const success = task.status === 'done';
+        const last = task.result || progress.at(-1) || {};
+        if (running && typeof last.step === 'number') updateStep(last.step, last.msg || '', 'running');
+        elProgressTitle.textContent = running ? '正在赠礼' : unknown ? '交易待核' : success ? '赠礼完成' : '赠礼未完成';
+        setHidden(elProgressSpinner, !running);
+        setHidden(elProgressResult, running);
+        elProgressResIcon.textContent = success ? '✓' : unknown ? '…' : '×';
+        elProgressResMsg.textContent = (last.msg || '') + (task.transaction_id ? ' · Steam 交易号 ' + task.transaction_id : '');
+        elProgressResMsg.className = 'gift-result-msg gift-result-msg--' + (success ? 'ok' : 'error');
+        lastTaskId = task.id;
+        pendingId = running || unknown ? task.id : '';
+        updateSendButton();
+        if (running) {
+            pollTimer = setTimeout(() => loadGift(task.id), 1500);
+        } else {
+            showToast(elProgressTitle.textContent, success ? 'success' : 'error');
+            if (success) {
+                selectedEdition = null;
+                elEditionsList.querySelectorAll('.selected').forEach(btn => {
+                    btn.classList.remove('selected');
+                    btn.setAttribute('aria-pressed', 'false');
+                });
+                updateSendButton();
+            }
+        }
+    }
+
+    function showGiftPending() {
+        setHidden(elProgressSpinner, true);
+        setHidden(elProgressResult, false);
+        elProgressTitle.textContent = '交易待核';
+        elProgressResIcon.textContent = '…';
+        elProgressResMsg.textContent = '暂时无法确认结果。不会重新提交，请稍后查看原交易。';
+        updateSendButton();
+    }
+
+    async function loadGift(id) {
+        const epoch = ++requestEpoch;
+        clearTimeout(pollTimer);
+        try {
+            const reply = await fetch('/api/gift/task/' + encodeURIComponent(id), { cache: 'no-store' });
+            const data = await reply.json();
+            if (epoch !== requestEpoch || id !== pendingId) return;
+            if (!data.ok || data.task?.id !== id) throw new Error();
+            renderGift(data.task);
+        } catch {
+            if (epoch === requestEpoch) showGiftPending();
+        }
+    }
+
+    async function restoreGift() {
+        const epoch = ++requestEpoch;
+        loadingTask = true;
+        updateSendButton();
+        try {
+            const data = await (await fetch('/api/gift/current', { cache: 'no-store' })).json();
+            if (epoch !== requestEpoch) return;
+            if (!data.ok || !data.account_id) throw new Error();
+            if (accountId && accountId !== data.account_id) {
+                selectedEdition = selectedFriend = null;
+                elFriendsGrid.replaceChildren();
+                elEditionsList.replaceChildren();
+                setHidden(elSelectedFriend, true);
+            }
+            accountId = data.account_id;
+            lastTaskId = data.task?.id || null;
+            if (['running', 'unknown'].includes(data.task?.status)) {
+                initProgressSteps();
+                renderGift(data.task);
+            }
+        } catch {
+            accountId = '';
+            showToast('无法读取赠礼记录，请重新打开赠礼页', 'error');
+        } finally {
+            if (epoch === requestEpoch) {
+                loadingTask = false;
+                updateSendButton();
+            }
+        }
+    }
+
+    function newIntentId() {
+        if (crypto.randomUUID) return crypto.randomUUID();
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+    }
+
+    elSendBtn && elSendBtn.addEventListener('click', async () => {
+        if (pendingId) {
+            setHidden(elProgressPanel, false);
+            loadGift(pendingId);
+            return;
+        }
+        if (!accountId || loadingTask) return;
+        const sender = accountId, recipient = selectedFriend, product = selectedEdition;
+        if (!selectedFriend || !selectedEdition) return;
+        if (walletInfo && selectedEdition.price) {
+            const priceStr = selectedEdition.price;
+            const numMatch = priceStr.replace(/,/g, '').match(/([\d.]+)/);
+            if (numMatch) {
+                const priceNum = parseFloat(numMatch[1]);
+                const noDiv = [8, 16, 15].includes(walletInfo.currency_id);
+                const balanceNum = noDiv ? walletInfo.balance_raw : walletInfo.balance_raw / 100.0;
+                if (priceNum > balanceNum) {
+                    showToast(
+                        `余额不足：当前钱包 ${walletInfo.balance_display}，商品售价 ${selectedEdition.price}`,
+                        'error'
+                    );
+                    return;
+                }
+            }
+        }
+        const priceHint = selectedEdition.price ? `\n当前钱包余额：${walletInfo ? walletInfo.balance_display : '未知'}\n商品售价：${selectedEdition.price}` : '';
+        if (!(await appConfirm(`确认向「${selectedFriend.name}」赠送「${selectedEdition.name}」？${priceHint}\n\n此操作将直接从您的 Steam 钱包扣款，不可撤销！`, { title: "确认赠礼", danger: true, confirmText: "确认赠送" }))) return;
+        if (pendingId || sender !== accountId || recipient !== selectedFriend || product !== selectedEdition) return;
+        pendingId = newIntentId();
+        ++requestEpoch;
+        updateSendButton();
+        setHidden(elProgressPanel, false);
+        setHidden(elProgressSpinner, false);
+        setHidden(elProgressResult, true);
+        elProgressTitle.textContent = '赠礼进行中...';
+        initProgressSteps();
+        try {
+            const res = await fetch('/api/gift/send', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    intent_id: pendingId, previous_task_id: lastTaskId, account_id: sender,
+                    friend_steamid: String(recipient.steamid),
+                    item_id: String(product.id),
+                    item_type: selectedEdition.type,
+                }),
+            });
+            const data = await res.json();
+            if (!data.task_id) {
+                if (data.ok === false) {
+                    pendingId = '';
+                    showToast(data.error || '任务未创建', 'error');
+                    setHidden(elProgressPanel, true);
+                    await restoreGift();
+                    return;
+                }
+                throw new Error();
+            }
+            pendingId = data.task_id;
+            loadGift(pendingId);
+        } catch {
+            showGiftPending();
+        }
+    });
+    elProgressClose && elProgressClose.addEventListener('click', () => {
+        setHidden(elProgressPanel, true);
+    });
+    const elRefreshBalance = el('btn-gift-refresh-balance');
+    elRefreshBalance && elRefreshBalance.addEventListener('click', () => fetchBalance());
+    setHidden(elFriendsEmpty, false);
+    updateSendButton();
+})();

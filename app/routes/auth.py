@@ -1,0 +1,556 @@
+"""Auth routes – Steam & Buff relogin, Steam Guard."""
+import base64
+import hashlib
+import hmac
+import re
+import shutil
+import struct
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Optional
+from fastapi import APIRouter
+from pydantic import BaseModel
+from app.state import (
+    invalidate_inventory_cache,
+    log,
+    set_buff_auth_expired,
+    set_buff_verification_required,
+    set_steam_auth_expired,
+)
+from app.config_loader import (
+    get_steam_credentials,
+    load_app_config_validated,
+    update_steam_creds,
+)
+from app.accounts import (
+    current_account_guard,
+    get_current_account,
+    get_profile_dir,
+    list_accounts,
+    set_current,
+    update_account,
+)
+from app.services.steam_auth import (
+    fetch_steam_profile_via_api,
+    steam_id_from_cookie_str,
+    try_steam_auto_relogin,
+)
+from app.services.buff_auth import (
+    BUFF_BROWSER_LAUNCH_ARGS,
+    BUFF_ORIGIN,
+    browser_buff_verification_allowed,
+    buff_credential_replacement_block_reason,
+    get_buff_auth_lock,
+    read_buff_browser_user_agent,
+)
+from app.runtime_env import get_runtime_profile
+from app.services.session_input import (normalize_cookie_input as _normalize_cookie_input,
+                                        normalize_user_agent as _normalize_user_agent,
+                                        cookie_value as _cookie_value)
+router = APIRouter()
+_relogin_lock = threading.Lock()
+_relogin_type = None
+_relogin_playwright = None
+_relogin_browser = None
+_relogin_context = None
+_relogin_ready = threading.Event()
+_relogin_wake = threading.Event()
+_relogin_done = threading.Event()
+_relogin_success = False
+_relogin_error = None
+_relogin_thread = None
+_BROWSER_LAUNCH_ARGS = ["--disable-blink-features=AutomationControlled"]
+_RELOGIN_TOTAL_TIMEOUT_SECONDS = 10 * 60
+_RELOGIN_FINISH_WAIT_SECONDS = 30
+def _manual_cookie_required_response(relogin_type: str, reason: str):
+    label = "Steam" if relogin_type == "steam" else "Buff"
+    return {
+        "ok": False,
+        "code": "manual_cookie_required",
+        "manual_cookie_required": True,
+        "error": f"{label} 登录需要图形浏览器，但当前运行环境不支持。请使用手动 Cookie 登录。",
+        "reason": reason,
+        "runtime": get_runtime_profile().as_dict(),
+    }
+class ReloginFinishBody(BaseModel):
+    success: bool
+class ManualCookieBody(BaseModel):
+    cookies: str
+    session_id: str = ""
+    steam_id: str = ""
+    user_agent: str = ""
+def _cookie_header_from_browser(cookies: list) -> str:
+    pieces = []
+    for cookie in cookies or []:
+        name = str(cookie.get("name") or "").strip()
+        value = str(cookie.get("value") or "").strip()
+        if name:
+            pieces.append(f"{name}={value}")
+    return "; ".join(pieces)
+def _has_browser_cookie(cookies: list, name: str) -> bool:
+    wanted = name.lower()
+    return any(
+        str(cookie.get("name") or "").strip().lower() == wanted
+        and str(cookie.get("value") or "").strip()
+        for cookie in (cookies or [])
+    )
+def _steam_id_from_cookie_str(cookie_str: str) -> str:
+    return steam_id_from_cookie_str(cookie_str)
+
+
+def _find_other_account_with_steam_id(steam_id: str, exclude_account_id: Optional[str]) -> Optional[dict]:
+    if not steam_id:
+        return None
+    for acc in list_accounts() or []:
+        if acc.get("id") != exclude_account_id and str(acc.get("steam_id") or "").strip() == steam_id:
+            return acc
+    return None
+
+
+def _check_steam_account_binding(cur: Optional[dict], cookie_steam_id: str) -> Optional[dict]:
+    if not cur:
+        return None
+    bound_steam_id = str(cur.get("steam_id") or "").strip()
+    if bound_steam_id and bound_steam_id != cookie_steam_id:
+        return {
+            "ok": False,
+            "code": "account_mismatch",
+            "error": (
+                f"该 Steam Cookie 属于账号 {cookie_steam_id}，与当前账号绑定的 "
+                f"SteamID（{bound_steam_id}）不一致；已拒绝覆盖原绑定，请先在账号管理中切换或新增账号"
+            ),
+        }
+    if _find_other_account_with_steam_id(cookie_steam_id, cur.get("id")):
+        return {
+            "ok": False,
+            "code": "account_mismatch",
+            "error": f"SteamID {cookie_steam_id} 已绑定到其他账号，不能重复绑定到当前账号",
+        }
+    return None
+
+
+def _commit_steam_manual_session(
+    cookie_str: str,
+    session_id: str,
+    *,
+    explicit_steam_id: str = "",
+    expected_account_id: Optional[str] = None,
+) -> dict:
+    if not _cookie_value(cookie_str, "steamLoginSecure"):
+        return {"ok": False, "code": "invalid_cookie", "error": "Steam Cookie 缺少 steamLoginSecure"}
+    if not session_id:
+        return {"ok": False, "code": "invalid_cookie", "error": "Steam Cookie 缺少 sessionid"}
+    if not _cookie_value(cookie_str, "sessionid"):
+        cookie_str = f"{cookie_str}; sessionid={session_id}"
+    cookie_steam_id = _steam_id_from_cookie_str(cookie_str)
+    if not cookie_steam_id:
+        return {
+            "ok": False,
+            "code": "invalid_steam_id",
+            "error": "Steam Cookie 缺少有效的数字 SteamID，原登录凭证未改变",
+        }
+    explicit = (explicit_steam_id or "").strip()
+    if explicit and explicit != cookie_steam_id:
+        return {
+            "ok": False,
+            "code": "account_mismatch",
+            "error": "填写的 SteamID 与 Cookie 中的 Steam 账号不一致，原登录凭证未改变",
+        }
+    cur = get_current_account()
+    if expected_account_id is not None and (cur or {}).get("id") != expected_account_id:
+        return {
+            "ok": False,
+            "code": "account_changed",
+            "error": "登录期间当前账号已切换，原登录凭证未改变",
+        }
+    target_account_id = expected_account_id if expected_account_id is not None else ((cur or {}).get("id") if cur else None)
+    binding_error = _check_steam_account_binding(cur, cookie_steam_id)
+    if binding_error:
+        return binding_error
+    display_name, avatar_url = "", ""
+    try:
+        display_name, avatar_url = fetch_steam_profile_via_api(cookie_steam_id, cookie_str)
+    except Exception:
+        pass
+    with current_account_guard():
+        cur_now = get_current_account()
+        if target_account_id is not None and (cur_now or {}).get("id") != target_account_id:
+            return {
+                "ok": False,
+                "code": "account_changed",
+                "error": "保存期间当前账号已切换，原登录凭证未改变",
+            }
+        binding_error = _check_steam_account_binding(cur_now, cookie_steam_id)
+        if binding_error:
+            return binding_error
+        update_steam_creds(cookie_str, session_id, cookie_steam_id)
+        invalidate_inventory_cache()
+        set_steam_auth_expired(False)
+        if cur_now:
+            update_account(
+                cur_now["id"],
+                steam_id=cookie_steam_id,
+                display_name=display_name or cur_now.get("display_name", ""),
+                avatar_url=avatar_url or cur_now.get("avatar_url", ""),
+            )
+    return {"ok": True, "message": "Steam Cookie 已保存", "steam_id": cookie_steam_id}
+def _looks_like_browser_launch_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return any(
+        marker in text
+        for marker in (
+            "browser",
+            "chromium",
+            "launch_persistent_context",
+            "target page, context or browser has been closed",
+            "process did exit",
+            "executable doesn't exist",
+            "processsingleton",
+            "user data dir",
+        )
+    )
+def _should_retry_browser_launch(exc: Exception) -> bool:
+    text = str(exc).lower()
+    if "executable doesn't exist" in text or "playwright install" in text:
+        return False
+    return any(
+        marker in text
+        for marker in (
+            "target page, context or browser has been closed",
+            "process did exit",
+            "processsingleton",
+            "user data dir",
+            "profile",
+        )
+    )
+def _friendly_browser_launch_error(exc: Exception, relogin_type: str, retried: bool = False) -> str:
+    label = "Steam" if relogin_type == "steam" else "Buff"
+    text = str(exc)
+    lower = text.lower()
+    if "executable doesn't exist" in lower or "playwright install" in lower:
+        return f"{label} 登录浏览器未安装，请在项目环境执行：python -m playwright install chromium"
+    if "processsingleton" in lower or "user data dir" in lower:
+        return f"{label} 登录浏览器配置目录正在被占用。请关闭残留的 Chromium/Chrome 窗口后重试，或先使用手动 Cookie 登录。"
+    if "target page, context or browser has been closed" in lower or "process did exit" in lower:
+        prefix = "临时登录目录重试后仍失败" if retried else "浏览器启动后立即关闭"
+        return (
+            f"{label} {prefix}。常见原因是 Playwright 浏览器目录被占用/损坏、"
+            "系统安全软件拦截或浏览器组件异常；请先使用手动 Cookie 登录，完整错误见调试日志。"
+        )
+    short = " ".join(text.split())
+    if len(short) > 180:
+        short = short[:180] + "..."
+    return f"{label} 登录浏览器打开失败：{short or type(exc).__name__}"
+def _launch_relogin_context(playwright, profile_dir: Path, relogin_type: str):
+    label = "Steam" if relogin_type == "steam" else "Buff"
+    launch_args = (
+        BUFF_BROWSER_LAUNCH_ARGS
+        if relogin_type == "buff"
+        else _BROWSER_LAUNCH_ARGS
+    )
+    try:
+        return playwright.chromium.launch_persistent_context(
+            str(profile_dir),
+            headless=False,
+            args=launch_args,
+        ), None
+    except Exception as first_exc:
+        log(
+            f"{label} 登录浏览器使用固定目录启动失败: {str(first_exc)[:2000]}",
+            "warn",
+            category="auth",
+        )
+        if not _should_retry_browser_launch(first_exc):
+            raise RuntimeError(_friendly_browser_launch_error(first_exc, relogin_type)) from first_exc
+        tmp_parent = profile_dir.parent / "playwright_tmp"
+        tmp_parent.mkdir(parents=True, exist_ok=True)
+        temp_profile = Path(tempfile.mkdtemp(prefix=f"{relogin_type}_", dir=str(tmp_parent)))
+        try:
+            context = playwright.chromium.launch_persistent_context(
+                str(temp_profile),
+                headless=False,
+                args=launch_args,
+            )
+            log(
+                f"{label} 登录浏览器已使用临时目录启动，原目录可能被占用或损坏: {profile_dir}",
+                "info",
+                category="auth",
+            )
+            return context, temp_profile
+        except Exception as second_exc:
+            log(
+                f"{label} 登录浏览器临时目录重试失败: {str(second_exc)[:2000]}",
+                "error",
+                category="auth",
+            )
+            shutil.rmtree(temp_profile, ignore_errors=True)
+            raise RuntimeError(_friendly_browser_launch_error(second_exc, relogin_type, retried=True)) from second_exc
+def _clear_buff_auth_error_flags() -> None:
+    """Clear authentication errors without starting or resuming trading."""
+    set_buff_auth_expired(False)
+    set_buff_verification_required(False)
+def _relogin_worker(relogin_type: str) -> None:
+    global _relogin_playwright, _relogin_browser, _relogin_context, _relogin_error, _relogin_success, _relogin_thread
+    p = None
+    context = None
+    temp_profile_dir = None
+    buff_auth_lock_acquired = False
+    deadline = time.monotonic() + _RELOGIN_TOTAL_TIMEOUT_SECONDS
+    try:
+        if relogin_type == "buff":
+            buff_auth_lock_acquired = get_buff_auth_lock().acquire(blocking=False)
+            if not buff_auth_lock_acquired:
+                _relogin_error = "另一项 Buff 登录或凭证更新正在进行，请稍后重试。"
+                _relogin_ready.set()
+                return
+            checkout_block = buff_credential_replacement_block_reason()
+            if checkout_block:
+                _relogin_error = checkout_block
+                _relogin_ready.set()
+                return
+            browser_allowed, _browser_status, browser_message = (
+                browser_buff_verification_allowed()
+            )
+            if not browser_allowed:
+                _relogin_error = browser_message
+                _relogin_ready.set()
+                return
+        from playwright.sync_api import sync_playwright
+        p = sync_playwright().start()
+        initial_steam_account_id = None
+        if relogin_type == "steam":
+            cur = get_current_account()
+            initial_steam_account_id = cur.get("id") if cur else None
+            profile_dir = get_profile_dir(initial_steam_account_id)
+        else:
+            profile_dir = Path(__file__).resolve().parent.parent.parent / "config" / "playwright_buff"
+        profile_dir.mkdir(parents=True, exist_ok=True)
+        context, temp_profile_dir = _launch_relogin_context(p, profile_dir, relogin_type)
+        page = context.pages[0] if context.pages else context.new_page()
+        url = "https://store.steampowered.com/login/" if relogin_type == "steam" else "https://buff.163.com/"
+        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        if relogin_type == "steam":
+            pass
+        with _relogin_lock:
+            _relogin_playwright, _relogin_browser, _relogin_context = p, None, context
+        _relogin_ready.set()
+        remaining = max(0.0, deadline - time.monotonic())
+        if not _relogin_wake.wait(timeout=remaining):
+            _relogin_error = "登录操作已超时，浏览器会话已关闭，请重新发起登录。"
+            return
+        if _relogin_success:
+            if relogin_type == "steam":
+                try:
+                    page.goto("https://steamcommunity.com/market/", wait_until="domcontentloaded", timeout=10000)
+                except Exception:
+                    pass
+            cookies = (
+                context.cookies([BUFF_ORIGIN])
+                if relogin_type == "buff"
+                else context.cookies()
+            )
+            if relogin_type == "steam":
+                steam_cookies = [c for c in cookies if "steamcommunity" in (c.get("domain") or "") or "steampowered" in (c.get("domain") or "")]
+                selected = steam_cookies if steam_cookies else cookies
+                has_secure = _has_browser_cookie(selected, "steamLoginSecure")
+                cookie_str = _cookie_header_from_browser(selected)
+                session_id = next((c["value"] for c in selected if c.get("name") == "sessionid"), None) or next((c["value"] for c in cookies if c.get("name") == "sessionid"), None)
+                if not session_id or not has_secure:
+                    _relogin_error = "未检测到 Steam 登录 Cookie，请确认弹出的浏览器已经登录完成后再点击完成。"
+                else:
+                    commit_result = _commit_steam_manual_session(
+                        cookie_str,
+                        session_id,
+                        expected_account_id=initial_steam_account_id,
+                    )
+                    if not commit_result.get("ok"):
+                        _relogin_error = str(
+                            commit_result.get("error")
+                            or commit_result.get("code")
+                            or "Steam 会话校验失败，原登录凭证未改变。"
+                        )
+            else:
+                refreshed_cookies = context.cookies([BUFF_ORIGIN])
+                if not _has_browser_cookie(refreshed_cookies, "session"):
+                    _relogin_error = "未检测到 Buff 登录 session，请确认弹出的浏览器已经完成登录或验证后再点击完成。"
+                else:
+                    checkout_block = buff_credential_replacement_block_reason()
+                    if checkout_block:
+                        _relogin_error = checkout_block
+                    else:
+                        from app.services.buff_session import import_session
+
+                        user_agent = _normalize_user_agent(read_buff_browser_user_agent(page))
+                        cookie_str = _cookie_header_from_browser(refreshed_cookies)
+                        import_result = import_session(
+                            cookie_str,
+                            user_agent,
+                            source="playwright" if temp_profile_dir is None else "playwright_ephemeral",
+                            recovery=True,
+                        )
+                        if not import_result.get("ok"):
+                            _relogin_error = str(
+                                import_result.get("error")
+                                or import_result.get("code")
+                                or "Buff 会话导入失败，原会话未改变。"
+                            )
+                        else:
+                            _clear_buff_auth_error_flags()
+    except Exception as e:
+        if _looks_like_browser_launch_error(e):
+            _relogin_error = _friendly_browser_launch_error(e, relogin_type)
+        else:
+            _relogin_error = str(e)
+        _relogin_ready.set()
+    finally:
+        if context is not None:
+            try:
+                context.close()
+            except Exception:
+                pass
+        if p is not None:
+            try:
+                p.stop()
+            except Exception:
+                pass
+        if temp_profile_dir is not None:
+            shutil.rmtree(temp_profile_dir, ignore_errors=True)
+        with _relogin_lock:
+            _relogin_playwright = None
+            _relogin_browser = None
+            _relogin_context = None
+            if _relogin_thread is threading.current_thread():
+                _relogin_thread = None
+        if buff_auth_lock_acquired:
+            get_buff_auth_lock().release()
+        _relogin_done.set()
+def _relogin_start(relogin_type: str):
+    global _relogin_type, _relogin_error, _relogin_success, _relogin_playwright, _relogin_browser, _relogin_context, _relogin_thread
+    profile = get_runtime_profile()
+    if not profile.can_launch_headful_browser:
+        return _manual_cookie_required_response(relogin_type, profile.reason)
+    with _relogin_lock:
+        if (_relogin_thread is not None and _relogin_thread.is_alive()) or _relogin_context or _relogin_browser:
+            return {
+                "ok": False,
+                "code": "relogin_busy",
+                "error": "已有登录窗口正在等待处理，请先完成或取消当前登录。",
+            }
+        if relogin_type == "buff":
+            checkout_block = buff_credential_replacement_block_reason()
+            if checkout_block:
+                return {
+                    "ok": False,
+                    "code": "buff_checkout_pending",
+                    "error": checkout_block,
+                }
+            browser_allowed, browser_status, browser_message = (
+                browser_buff_verification_allowed()
+            )
+            if not browser_allowed:
+                return {
+                    "ok": False,
+                    "code": f"buff_{browser_status}",
+                    "error": browser_message,
+                }
+        _relogin_type = relogin_type
+        _relogin_error = None
+        _relogin_success = False
+        _relogin_ready.clear()
+        _relogin_done.clear()
+        _relogin_wake.clear()
+        t = threading.Thread(target=_relogin_worker, args=(relogin_type,), daemon=True)
+        _relogin_thread = t
+        t.start()
+    if not _relogin_ready.wait(timeout=60):
+        _relogin_wake.set()
+        return {"ok": False, "error": "打开浏览器超时"}
+    if _relogin_error:
+        return {"ok": False, "error": _relogin_error}
+    msg = "请在弹出的浏览器中完成 Steam 登录" if relogin_type == "steam" else "请在弹出的浏览器中完成 Buff 登录/验证"
+    return {"ok": True, "message": msg}
+def _relogin_finish(success: bool):
+    global _relogin_success, _relogin_context, _relogin_error
+    with _relogin_lock:
+        if not _relogin_context:
+            return {"ok": False, "error": "未在重新登录流程中"}
+        _relogin_success = success
+    _relogin_wake.set()
+    if not _relogin_done.wait(timeout=_RELOGIN_FINISH_WAIT_SECONDS):
+        return {"ok": False, "error": "更新登录信息超时，请稍后重试"}
+    if _relogin_error:
+        return {"ok": False, "error": _relogin_error}
+    return {"ok": True}
+def _normalize_secret(raw: str) -> str:
+    return re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), raw)
+def _generate_steam_guard_code(shared_secret: str) -> Optional[str]:
+    if not shared_secret:
+        return None
+    secret_str = _normalize_secret(shared_secret.strip())
+    try:
+        secret_bytes = base64.b64decode(secret_str)
+    except Exception:
+        return None
+    ts = int(time.time())
+    time_buffer = struct.pack(">Q", ts // 30)
+    hmac_hash = hmac.new(secret_bytes, time_buffer, hashlib.sha1).digest()
+    offset = hmac_hash[19] & 0xF
+    code_int = struct.unpack(">I", hmac_hash[offset : offset + 4])[0] & 0x7FFFFFFF
+    chars = "23456789BCDFGHJKMNPQRTVWXY"
+    out = []
+    for _ in range(5):
+        out.append(chars[code_int % 26])
+        code_int //= 26
+    return "".join(out)
+@router.post("/api/auth/steam/relogin_start")
+def api_auth_steam_relogin_start():
+    return _relogin_start("steam")
+@router.post("/api/auth/steam/relogin_finish")
+def api_auth_steam_relogin_finish(body: ReloginFinishBody):
+    return _relogin_finish(body.success)
+@router.post("/api/auth/buff/relogin_start")
+def api_auth_buff_relogin_start():
+    return _relogin_start("buff")
+@router.post("/api/auth/buff/relogin_finish")
+def api_auth_buff_relogin_finish(body: ReloginFinishBody):
+    return _relogin_finish(body.success)
+@router.post("/api/auth/{relogin_type}/manual_cookie")
+def api_auth_manual_cookie(relogin_type: str, body: ManualCookieBody):
+    if relogin_type == "buff":
+        from app.services.buff_session import import_session
+
+        result = import_session(
+            body.cookies,
+            _normalize_user_agent(body.user_agent),
+            source="manual",
+            recovery=False,
+        )
+        if result.get("ok"):
+            _clear_buff_auth_error_flags()
+            result.setdefault("message", "Buff Cookie 已保存")
+        return result
+    cookie_str = _normalize_cookie_input(body.cookies)
+    if not cookie_str:
+        return {"ok": False, "error": "Cookie 不能为空"}
+    if relogin_type == "steam":
+        session_id = (body.session_id or "").strip() or _cookie_value(cookie_str, "sessionid")
+        return _commit_steam_manual_session(
+            cookie_str,
+            session_id,
+            explicit_steam_id=body.steam_id,
+        )
+    return {"ok": False, "error": "未知登录类型"}
+@router.get("/api/steam_guard")
+def api_steam_guard():
+    cfg = load_app_config_validated()
+    sg = cfg.get("steam_guard") or {}
+    shared_secret = (sg.get("shared_secret") or "").strip()
+    if not shared_secret:
+        return {"ok": False, "error": "未配置 shared_secret"}
+    code = _generate_steam_guard_code(shared_secret)
+    if not code:
+        return {"ok": False, "error": "shared_secret 无效"}
+    now_ts = int(time.time())
+    return {"ok": True, "code": code, "server_time": now_ts, "period": 30}

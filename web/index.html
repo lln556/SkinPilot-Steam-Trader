@@ -1,0 +1,1749 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>SkinPilot · 饰航</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2040%2040%22%3E%3Crect%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%2211%22%20fill%3D%22%23112c49%22/%3E%3Cpath%20fill%3D%22%2371efd1%22%20d%3D%22M6%2019%2034%206%2017%2023Z%22/%3E%3Cpath%20fill%3D%22%2354adff%22%20d%3D%22M17%2023%2034%206%2022%2034Z%22/%3E%3Cpath%20fill%3D%22%23fff%22%20d%3D%22M6%2030%2014%2024%2016%2028%209%2033Z%22/%3E%3C/svg%3E" />
+  <script src="/js/theme-init.js?v=desk-1"></script>
+  <link rel="stylesheet" href="/css/variables.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/base.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/layout.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/components.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/decision-preview.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/price-comparison.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/animations.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/dashboard.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/buff-session.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/trading.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/strategy-summary.css?v=desk-1" />
+  <link rel="stylesheet" href="/css/workspace.css?v=ops-2" />
+</head>
+
+<body>
+  <a href="#workspace" class="skip-link">跳到工作区</a>
+  <div class="app-container">
+    <aside class="sidebar">
+      <div class="brand">
+        <svg class="brand-emblem" width="36" height="36" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#112c49"/><path fill="#71efd1" d="M6 19 34 6 17 23Z"/><path fill="#54adff" d="M17 23 34 6 22 34Z"/><path fill="#fff" d="M6 30 14 24 16 28 9 33Z"/></svg>
+        <div class="brand-info">
+          <div class="brand-name">SkinPilot<span class="brand-en"> · 饰航</span></div>
+          <div class="brand-desc">自动交易工作台</div>
+        </div>
+      </div>
+      <nav class="nav-menu" aria-label="主导航">
+        <button type="button" class="nav-item active" data-tab="auto" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11V5a2 2 0 0 1 2-2h5v8H3Zm11 10V3h5a2 2 0 0 1 2 2v16h-7ZM3 15h7v6H5a2 2 0 0 1-2-2Z"/></svg><span>任务</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="purchase-history">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m5 14H4l4 4M3 7v4m18 6v-4"/></svg><span>交易</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="purchases">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5ZM3 7v10l9 5 9-5V7m-9 5v10M7.5 4.5l9 5"/></svg><span>资产</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="strategies">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6m4 0h8M3 18h10m4 0h4M3 12h2m4 0h12"/><circle cx="11" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg><span>策略</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="settings">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4l.8 2.5 2 .9 2.4-1.1 2.1 3.6-2 2v4l2 2-2.1 3.7-2.4-1.1-2 .9L14 22h-4l-.8-2.6-2-.9-2.4 1.1-2.1-3.7 2-2v-4l-2-2 2.1-3.6 2.4 1.1 2-.9L10 2Z"/><circle cx="12" cy="12" r="3.5"/></svg><span>设置</span><span class="nav-badge hidden" id="nav-badge-settings" title="请检查配置"></span>
+        </button>
+      </nav>
+      <div class="sidebar-tools">
+        <button type="button" data-dashboard-tab="debug"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 9l3 3-3 3m5 0h3"/></svg>运行日志</button>
+        <button type="button" data-dashboard-tab="accounts"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>账号管理<span class="nav-badge hidden" id="nav-badge-accounts" title="尚未添加账号"></span></button>
+      </div>
+      <div class="sidebar-footer">
+        <button id="btn-theme" class="theme-toggle" aria-label="切换主题">
+          <span class="theme-icon">
+            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+          </span>
+          <span>切换外观</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-content" id="workspace" tabindex="-1">
+      <header class="top-header">
+        <h1 class="page-title" id="page-title-display">任务总览</h1>
+        <button type="button" class="current-operator" data-dashboard-tab="accounts"><span id="operator-initial" aria-hidden="true">S</span><span id="operator-name">Steam 账号</span></button>
+        <div class="status-indicator" id="status-pill">
+          <div class="status-dot-pulse"></div>
+          <span id="status-text" class="status-text">初始化中</span>
+          <span class="separator">/</span>
+          <span id="last-updated" class="status-time">--:--</span>
+        </div>
+        <button type="button" id="btn-mobile-theme" aria-label="切换外观">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>
+        </button>
+      </header>
+      <aside id="release-notice" role="status">
+        <strong>只读模式</strong><span>正在核对后台任务状态，工作台不发起交易。</span>
+      </aside>
+      <div class="context-tabs" id="context-tabs" role="group" aria-label="工作区视图" hidden>
+        <button type="button" data-tab="purchase-history" data-group="purchase-history">全部交易</button>
+        <button type="button" data-tab="sales" data-group="purchase-history">结算明细</button>
+        <button type="button" data-tab="analytics" data-group="purchase-history">交易分析</button>
+        <button type="button" data-tab="purchases" data-group="purchases">持有饰品</button>
+        <button type="button" data-tab="inventory" data-group="purchases">Steam 库存</button>
+        <button type="button" data-tab="steam-deals" data-group="purchases">游戏折扣</button>
+        <button type="button" data-tab="gift" data-group="purchases">赠礼</button>
+        <button type="button" data-tab="settings" data-group="settings">常规</button>
+        <button type="button" data-tab="accounts" data-group="settings">账号管理</button>
+        <button type="button" data-tab="steam-guard" data-group="settings">Steam 令牌</button>
+        <button type="button" data-tab="proxy" data-group="settings">网络代理</button>
+        <button type="button" data-tab="debug" data-group="settings">运行日志</button>
+      </div>
+
+      <section id="panel-auto" class="panel active">
+        <div id="dashboard-connection" class="dashboard-notice hidden" role="status">连接已中断，正在重试。以下保留上次数据。</div>
+        <div class="dashboard-notice hidden" role="alert" id="config-warning">
+          <span>未能读取配置。为避免覆盖现有设置，已暂停启动和保存。</span>
+          <button type="button" id="retry-config" class="dashboard-link">重新加载</button>
+        </div>
+        <div id="payment-notice" class="dashboard-notice" role="status" hidden></div>
+        <div class="run-layout">
+          <section class="control-bar dashboard-control" aria-labelledby="task-stage">
+            <div class="task-summary">
+              <div class="task-heading">
+                <div class="run-heading">
+                  <div class="task-eyebrow"><span id="task-state" class="task-state" data-state="idle">连接中</span> BUFF <span aria-hidden="true">/</span> CS2</div>
+                  <h2 id="task-stage" aria-live="polite">正在读取任务</h2>
+                </div>
+                <div class="control-actions">
+                  <button type="button" id="btn-stop" class="btn btn-secondary hidden" disabled>停止运行</button>
+                  <button type="button" id="btn-start" class="btn btn-primary" disabled>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3v18l16-9Z"/></svg>
+                    <span class="btn-label">启动任务</span>
+                  </button>
+                </div>
+              </div>
+              <p id="task-hint" class="task-hint">正在获取任务状态。</p>
+              <div id="task-blocker" class="task-blocker" role="status" hidden>
+                <span id="task-blocker-text"></span>
+                <button id="task-remedy" class="dashboard-link" type="button"></button>
+              </div>
+            <div id="task-progress" class="task-progress hidden">
+              <div class="task-progress-caption">
+                <span id="task-progress-count">已检查 0 / 0 件</span>
+                <span id="task-progress-percent">0%</span>
+              </div>
+              <progress id="task-progress-bar" class="task-progress-bar" value="0" max="100"
+                aria-label="本轮候选物品检查进度"></progress>
+            </div>
+            <div id="managed-tools" hidden>
+              <div class="operator-actions">
+                <button type="button" id="operator-task" class="btn btn-secondary" disabled>正在核对</button>
+                <button type="button" class="dashboard-link" data-dashboard-tab="debug">运行日志 →</button>
+              </div>
+              <p id="operator-note" class="dashboard-meta" role="status"></p>
+            </div>
+            <div id="task-current-row" class="task-item-row hidden">
+              <span id="task-current-label" class="task-item-label">当前处理</span>
+              <span id="task-current-item" class="task-item-name"></span>
+            </div>
+            <div id="task-next-row" class="task-item-row task-next-row hidden">
+              <span class="task-item-label">下一件</span>
+              <span id="task-next-item" class="task-item-name"></span>
+            </div>
+            </div>
+            <dl class="execution-context">
+              <div><dt>交易账号</dt><dd><button data-dashboard-tab="accounts" id="run-account" type="button">—</button></dd></div>
+              <div><dt>买入策略</dt><dd><button data-dashboard-tab="strategies" id="run-strategy" type="button">—</button></dd></div>
+              <div><dt>运行时段</dt><dd><button data-dashboard-tab="settings" id="run-schedule" type="button">—</button></dd></div>
+            </dl>
+          </section>
+          <section class="budget-card" aria-labelledby="budget-title">
+            <svg class="budget-weave" preserveAspectRatio="none" viewBox="0 0 380 190" aria-hidden="true">
+              <defs><path id="weave" d="M-60 185Q31 192 102 170T247 152C349 181 298 39 436 21"/></defs>
+              <use href="#weave" y="-16" x="-8"/><use href="#weave" y="-12" x="-6"/><use href="#weave" y="-8" x="-4"/><use href="#weave" y="-4" x="-2"/><use href="#weave" y="0" x="0"/><use href="#weave" y="4" x="2"/><use href="#weave" y="8" x="4"/><use href="#weave" y="12" x="6"/><use href="#weave" y="16" x="8"/><use href="#weave" y="20" x="10"/><use href="#weave" y="24" x="12"/><use href="#weave" y="28" x="14"/><use href="#weave" y="32" x="16"/><use href="#weave" y="36" x="18"/><use href="#weave" y="40" x="20"/><use href="#weave" y="44" x="22"/><use href="#weave" y="48" x="24"/><use href="#weave" y="52" x="26"/><use href="#weave" y="56" x="28"/><use href="#weave" y="60" x="30"/><use href="#weave" y="64" x="32"/><use href="#weave" y="68" x="34"/><use href="#weave" y="72" x="36"/><use href="#weave" y="76" x="38"/>
+            </svg>
+            <div class="budget-caption"><h2 id="budget-title">本轮已购</h2><span id="run-count">—</span></div>
+            <div class="budget-value"><strong id="run-spent">—</strong><span id="run-budget">/ —</span></div>
+            <progress id="run-meter" aria-label="本轮预算使用比例" max="100" value="0"></progress>
+            <div class="budget-caption"><span id="run-remaining">额度加载中</span><span id="run-percent">—</span></div>
+            <div class="budget-foot"><span id="run-cap">—</span><button class="budget-link" type="button" id="btn-new-round" hidden>开启新一轮 ↗</button></div>
+          </section>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-card primary">
+            <div class="stat-label">持仓成本</div>
+            <div class="stat-value" id="stat-holding-cost">—</div>
+            <div class="dashboard-stat-note" id="stat-holding-count">正在加载持仓</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">已售成本</div>
+            <div class="stat-value" id="stat-total-purchased">—</div>
+            <div class="dashboard-stat-note" id="stat-sold-count">仅统计已售出物品</div>
+            <div class="dashboard-stat-note" id="stat-proceeds">到账按币种分别统计</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">钱包净收益</div>
+            <div class="stat-value" id="stat-diff">—</div>
+            <div class="dashboard-stat-note" id="stat-profit-note">仅 CNY 成交：到账 − 对应成本</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">平均成本率</div>
+            <div class="stat-value" id="stat-ratio">—</div>
+            <div class="dashboard-stat-note">人民币成交 · 成本 ÷ 到账均值</div>
+          </div>
+        </div>
+
+        <div class="dashboard-grid">
+          <section class="dashboard-card scan-card" aria-labelledby="scan-title">
+            <div class="dashboard-card-head"><h2 id="scan-title">筛选结果</h2><span id="scan-started" class="dashboard-meta">等待扫描</span></div>
+            <div class="scan-metrics">
+              <div><strong id="scan-candidates">—</strong><span>候选物品</span></div>
+              <div><strong id="scan-checked">—</strong><span>已完成检查</span></div>
+              <div><strong id="scan-passed">—</strong><span>通过筛选</span></div>
+            </div>
+            <p id="scan-summary-hint" class="dashboard-meta">通过筛选后仍需核对下单条件，不代表已购买。</p>
+            <div id="scan-reasons" class="scan-reasons"></div>
+            <button type="button" class="dashboard-link" data-dashboard-tab="debug">查看运行日志 →</button>
+          </section>
+          <section class="dashboard-card session-card" aria-labelledby="session-title">
+            <div class="dashboard-card-head"><h2 id="session-title">账户与连接</h2><button type="button" class="dashboard-link" data-dashboard-tab="accounts">管理账号 →</button></div>
+            <dl class="dashboard-health">
+              <div><dt>Steam 会话</dt><dd id="health-steam">正在获取</dd></div>
+              <div><dt>BUFF 登录</dt><dd id="health-buff">正在获取</dd></div>
+              <div><dt>结算地区</dt><dd id="health-region">正在获取</dd></div>
+              <div><dt>最近买入</dt><dd id="dashboard-last-purchase">正在加载</dd></div>
+            </dl>
+        <details id="buff-session-card" class="buff-session-card">
+          <summary><span id="buff-session-title">BUFF 登录检测</span><span id="buff-session-badge" class="buff-session-badge" data-status="loading">读取中</span><span class="connection-action">查看与管理</span></summary>
+          <div class="buff-session-body">
+            <div class="buff-session-result">
+              <p id="buff-session-message" class="buff-session-message" role="status" aria-live="polite">正在读取最近检测结果…</p>
+              <dl class="buff-session-facts">
+                <div><dt>最近检测</dt><dd id="buff-session-checked-at">尚未检测</dd></div>
+                <div><dt>检测说明</dt><dd>结果对应上次检测时间；超过 30 分钟请重新检测</dd></div>
+                <div id="buff-session-retry" class="hidden"><dt>冷却</dt><dd></dd></div>
+              </dl>
+            </div>
+            <div class="buff-session-actions" aria-label="BUFF 登录会话操作">
+              <button type="button" id="btn-buff-check" class="btn btn-primary">检测登录</button>
+              <button type="button" id="btn-buff-import" class="btn btn-secondary" disabled>从浏览器导入</button>
+              <button type="button" id="btn-buff-cancel-import" class="btn btn-secondary hidden" disabled>取消导入</button>
+              <button type="button" id="btn-buff-manual" class="btn btn-secondary" disabled>手动填写</button>
+            </div>
+          </div>
+          <div id="buff-replace-protection" class="buff-session-protection" role="note">
+            <span class="buff-session-protection-mark" aria-hidden="true">!</span>
+            <div><strong>替换保护</strong><span id="buff-replace-reason">正在读取替换保护状态…</span></div>
+          </div>
+          <div id="buff-extension-help" class="buff-session-extension-help hidden" role="note">
+            <div class="buff-session-extension-copy">
+              <strong>浏览器扩展未就绪</strong>
+              <p id="buff-extension-help-message">未检测到扩展，或扩展尚未授权当前服务。请下载并安装扩展，在扩展弹窗中授权当前服务，然后刷新页面。</p>
+            </div>
+            <div class="buff-session-extension-actions">
+              <a class="btn btn-secondary btn-sm" href="/api/auth/buff/extension.zip" download>下载扩展</a>
+              <button type="button" id="btn-buff-extension-guide" class="btn btn-primary btn-sm">安装与授权说明</button>
+            </div>
+          </div>
+        </details>
+
+            <p id="health-session-note" class="dashboard-meta">正在获取会话保活配置。</p>
+          </section>
+          <section class="dashboard-card dashboard-recent" aria-labelledby="recent-title">
+            <div class="dashboard-card-head"><h2 id="recent-title">最近买入</h2><button type="button" class="dashboard-link" data-dashboard-tab="purchase-history">全部记录 →</button></div>
+            <div id="dashboard-recent-list" class="dashboard-recent-list"><p class="dashboard-meta">正在加载记录…</p></div>
+            <p id="dashboard-stats-status" class="dashboard-meta" role="status"></p>
+          </section>
+        </div>
+      </section>
+
+      <section id="panel-purchases" class="panel">
+        <div class="panel-toolbar panel-toolbar--purchases">
+          <div class="panel-toolbar-row">
+            <span class="label">持有饰品</span>
+            <button id="btn-holdings-multiselect" class="btn btn-sm btn-secondary">多选</button>
+            <div id="holdings-batch-actions" class="hidden" style="display:none;gap:8px;align-items:center;">
+              <button id="btn-holdings-batch-sell" class="btn btn-sm btn-primary">批量出售</button>
+              <button id="btn-holdings-batch-del" class="btn btn-sm btn-danger-outline">批量归档</button>
+            </div>
+          </div>
+          <div id="holdings-price-status" class="muted small" role="status"></div>
+          <div id="purchases-summary" class="purchases-summary"></div>
+        </div>
+        <details class="add-history">
+          <summary>补录历史购入</summary>
+          <div class="add-purchase-bar">
+          <input type="text" id="add-purchase-name" placeholder="物品名称" />
+          <input type="text" id="add-purchase-steam-link" placeholder="或 Steam 市场链接（优先取英文名）"
+            title="粘贴 steamcommunity.com/market/listings/730/... 将用链接中的英文名作为记录名称" />
+          <input type="number" id="add-purchase-price" step="0.01" min="0.01" placeholder="价格" />
+          <input type="number" id="add-purchase-quantity" value="1" min="1" placeholder="数量" title="批量添加条数" />
+          <button id="btn-add-purchase" class="btn btn-primary">添加</button>
+          </div>
+        </details>
+        <div class="table-container" tabindex="0" role="region" aria-label="持有饰品列表">
+          <table id="transactions-table-purchases">
+            <thead>
+              <tr>
+                <th scope="col" id="holding-select-th" class="hidden" style="width:52px;min-width:52px">选择</th>
+                <th scope="col">图片</th>
+                <th scope="col">时间</th>
+                <th scope="col">物品/说明</th>
+                <th scope="col">assetid</th>
+                <th scope="col">购入价</th>
+                <th scope="col">购入市场价</th>
+                <th scope="col">现市场价</th>
+                <th scope="col">税后价格</th>
+                <th scope="col">实际折扣比率</th>
+                <th scope="col">变现收益</th>
+                <th scope="col">自用收益</th>
+                <th scope="col">市场变动</th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="panel-purchase-history" class="panel">
+        <div class="trading-heading"><div><h2>交易记录</h2><p class="muted">选择一笔交易，查看从买入到结算的时间线。</p></div><button class="btn btn-secondary" id="trading-sync">核实 Steam 状态</button></div>
+        <div id="trading-summary" class="trading-summary"></div>
+        <aside id="delivery-summary" hidden aria-label="待收物品核对">
+          <div><strong id="delivery-counts"></strong><small id="delivery-note" class="muted"></small></div>
+          <button type="button" id="delivery-filter" class="btn btn-sm btn-secondary">查看全部待收</button>
+        </aside>
+        <details class="trading-policy"><summary>自动调价设置 <span id="trading-policy-state"></span></summary>
+          <p id="trading-sync-status" class="muted small" role="status"></p>
+          <form id="trading-policy-form" class="trading-policy-fields">
+            <label><input id="trading-enabled" type="checkbox" /> 启用自动降价</label>
+            <label>未售出时长（小时）<input id="trading-age" type="number" min="1" max="720" value="24" required /></label>
+            <label>最大亏损比例（%）<input id="trading-loss" type="number" min="0" max="99" value="30" required /></label>
+            <label>最小价差（%）<input id="trading-delta-pct" type="number" min="0" max="50" step="0.1" value="1" required /></label>
+            <label>最小价差（元）<input id="trading-delta-amount" type="number" min="0.01" max="100" step="0.01" value="0.10" required /></label>
+            <button class="btn btn-primary" type="submit">保存调价规则</button>
+          </form>
+          <p class="muted small">自动上架和调价都要求购入成本不超过扣费后净到账的 80%。行情过低时保留原挂单。调价只降不涨，两项最小价差都满足才会调价。重挂后重新计时。</p>
+        </details>
+        <div class="trading-filters">
+          <label>记录类型<select id="trading-view"><option value="purchases">购买记录</option><option value="listings">在售挂单</option><option value="settlements">成交记录</option></select></label>
+          <label>时间范围<select id="trading-days"><option value="1">今日</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="0" selected>全部</option></select></label>
+          <label>购买状态<select id="trading-status"><option value="">全部状态</option><option value="pending_receipt">待收货</option><option value="holding">持有中</option><option value="active">出售中</option><option value="pending_confirmation">待 Steam 确认</option><option value="repricing">调价处理中</option><option value="unknown">状态待核实</option><option value="attention">需人工核实</option><option value="sold">已出售</option><option value="archived">已归档</option></select></label>
+          <label class="trading-search">搜索饰品<input id="trading-query" type="search" placeholder="名称或资产 ID" /></label>
+        </div>
+        <p id="trading-filter-note" class="muted small"></p>
+        <div class="table-container" tabindex="0" role="region" aria-label="交易中心记录表"><table class="trading-table"><thead id="trading-head"></thead><tbody id="trading-body"></tbody></table></div>
+        <div class="trading-pagination"><button id="trading-prev" class="btn btn-sm btn-secondary">上一页</button><span id="trading-page"></span><button id="trading-next" class="btn btn-sm btn-secondary">下一页</button></div>
+      </section>
+      <section id="panel-sales" class="panel">
+        <div class="trading-heading"><div><h2>成交记录</h2><p class="muted">按 Steam 成交证据记录实际到账；仅有上架动作的物品不会出现在这里。</p></div><button id="btn-refresh-sales" class="btn btn-secondary">刷新</button></div>
+        <div class="table-container" tabindex="0" role="region" aria-label="成交记录表"><table class="trading-table"><thead><tr><th scope="col">成交日期</th><th scope="col">饰品</th><th scope="col">购入成本</th><th scope="col">实际到账</th><th scope="col">钱包收益</th><th scope="col">记录来源</th><th scope="col">操作</th></tr></thead><tbody id="trading-sales-body"></tbody></table></div>
+        <p class="muted small">显示最近 50 条；在交易中心选择“成交记录”可筛选日期并翻页。</p>
+      </section>
+      <dialog id="trading-detail" class="trading-dialog" aria-labelledby="trading-detail-title" closedby="any"><div class="trading-heading"><h2 id="trading-detail-title">物品时间线</h2><button id="trading-detail-close" class="btn btn-secondary">关闭</button></div><p id="trading-detail-subtitle" class="muted small"></p><div id="trading-timeline"></div></dialog>
+
+      <section id="panel-analytics" class="panel">
+        <div class="panel-toolbar">
+          <span class="label">饰品交易统计</span>
+        </div>
+        <div class="table-container" tabindex="0" role="region" aria-label="饰品交易统计表">
+          <table id="analytics-table">
+            <thead>
+              <tr>
+                <th scope="col">饰品名称</th>
+                <th scope="col">数量</th>
+                <th scope="col">购入均价</th>
+                <th scope="col">购入市场均价</th>
+                <th scope="col">总出售额</th>
+                <th scope="col">出售均价</th>
+                <th scope="col">实际折扣比例均值</th>
+                <th scope="col">总变现收益</th>
+                <th scope="col">价格偏离度均值</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="panel-accounts" class="panel">
+        <div class="panel-toolbar panel-toolbar--accounts">
+          <div class="panel-toolbar-row">
+            <div class="toolbar-title">
+              <span class="label">账号管理</span>
+              <span class="hint">Steam 多账号 · 本地保存</span>
+            </div>
+            <div class="toolbar-actions">
+              <div class="input-pill" title="搜索用户名或 Steam ID">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input id="accounts-search" type="text" placeholder="搜索用户名 / Steam ID" />
+              </div>
+              <button id="btn-add-account" class="btn btn-primary btn-sm">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                添加
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="accounts-guide-callout" id="accounts-guide-callout">
+          <div class="agu-steps">
+            <div class="agu-step"><span class="agu-num">1</span> 点击「<strong>添加</strong>」填写 Steam 用户名/密码</div>
+            <div class="agu-step"><span class="agu-num">2</span> 点击账号卡片上的「<strong>验证</strong>」自动登录获取 Cookie</div>
+            <div class="agu-step"><span class="agu-num">3</span> 返回仪表盘点击「<strong>启动任务</strong>」开始运行</div>
+          </div>
+          <button class="agu-close" id="btn-agu-close" title="关闭">✕</button>
+        </div>
+        <div class="accounts-layout">
+          <div class="accounts-left">
+            <div id="accounts-list" class="accounts-list"></div>
+          </div>
+          <div class="accounts-right">
+            <div id="account-detail" class="account-detail">
+              <div class="account-detail-empty">
+                <div class="empty-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="12" cy="7" r="4"></circle>
+                  </svg>
+                </div>
+                <h3>选择一个账号</h3>
+                <p>在左侧选择账号查看详情，或点击「添加」创建新账号。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <dialog id="account-form-overlay" class="overlay" aria-labelledby="account-form-title" closedby="any">
+          <div class="overlay-content account-form-card">
+            <h3 id="account-form-title">添加账号</h3>
+            <p class="form-hint">密码为可选项：仅用于自动填充，界面不会展示明文。</p>
+            <div class="form-grid" style="margin-top:16px">
+              <div class="field">
+                <label for="acc-username">Steam 用户名</label>
+                <input type="text" id="acc-username" placeholder="登录名" autocomplete="username" />
+              </div>
+              <div class="field">
+                <label for="acc-password">密码（可选，用于自动填充）</label>
+                <input type="password" id="acc-password" placeholder="保存后仅用于自动填充" autocomplete="current-password" />
+              </div>
+              <div class="field">
+                <label for="acc-steam-id">Steam ID（可选，登录后自动获取）</label>
+                <input type="text" id="acc-steam-id" placeholder="76561198xxx" />
+              </div>
+              <div class="field">
+                <label for="acc-display-name">显示名（登录后自动获取）</label>
+                <input type="text" id="acc-display-name" placeholder="个人资料名称" readonly />
+              </div>
+            </div>
+            <div class="account-form-actions">
+              <button type="button" class="btn btn-secondary" id="account-form-cancel">取消</button>
+              <button type="button" class="btn btn-primary" id="account-form-save">保存</button>
+            </div>
+          </div>
+        </dialog>
+      </section>
+
+      <section id="panel-strategies" class="panel">
+        <div class="strategy-shell">
+          <div class="strategy-hero">
+            <div>
+              <div class="strategy-kicker">Strategy Center</div>
+              <h2>策略中心</h2>
+              <p>先设定买入成本，再选择行情与数量保护。保存已启用的购入策略，可在运行中生效。</p>
+            </div>
+            <div class="strategy-hero-actions">
+              <button type="button" class="btn btn-secondary" id="strategy-btn-refresh">刷新</button>
+              <button type="button" class="btn btn-secondary" id="strategy-btn-import">导入策略</button>
+              <button type="button" class="btn btn-primary" id="strategy-btn-new">新建策略</button>
+              <input id="strategy-import-file" type="file" accept=".json" hidden />
+            </div>
+          </div>
+
+          <div class="strategy-tabs" role="tablist" aria-label="策略中心视图">
+            <button type="button" role="tab" aria-selected="true" class="strategy-tab active" data-strategy-view="buy">购入策略</button>
+            <button type="button" role="tab" aria-selected="false" tabindex="-1" class="strategy-tab" data-strategy-view="sell">出售策略</button>
+            <button type="button" role="tab" aria-selected="false" tabindex="-1" class="strategy-tab" data-strategy-view="compare">多平台比价</button>
+            <button type="button" role="tab" aria-selected="false" tabindex="-1" class="strategy-tab" data-strategy-view="preview">检查记录</button>
+            <button type="button" role="tab" aria-selected="false" tabindex="-1" class="strategy-tab" data-strategy-view="modules">模块管理</button>
+          </div>
+
+          <div class="strategy-workbench" id="strategy-workbench">
+            <aside class="strategy-panel strategy-list-panel">
+              <div class="strategy-panel-head">
+                <div>
+                  <span class="strategy-label">策略库</span>
+                  <strong id="strategy-list-title">购入策略</strong>
+                </div>
+                <span class="strategy-pill" id="strategy-active-pill">—</span>
+              </div>
+              <div id="strategy-list" class="strategy-list"></div>
+            </aside>
+
+            <div class="strategy-panel strategy-flow-panel">
+              <div class="strategy-editor-head">
+                <div>
+                  <span class="strategy-label" id="strategy-editor-origin">—</span>
+                  <h3 id="strategy-editor-name">选择一个策略</h3>
+                  <p id="strategy-editor-desc">策略步骤会在这里显示。</p>
+                </div>
+                <div class="strategy-editor-actions">
+                  <button type="button" class="btn btn-sm btn-secondary" id="strategy-btn-save">保存</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="strategy-btn-activate">启用</button>
+                  <details class="strategy-more-actions">
+                    <summary class="btn btn-sm btn-secondary">更多</summary>
+                    <div class="strategy-more-menu">
+                      <button type="button" class="btn btn-sm btn-secondary" id="strategy-btn-copy">复制策略</button>
+                      <button type="button" class="btn btn-sm btn-secondary" id="strategy-btn-export">导出策略</button>
+                      <button type="button" class="btn btn-sm btn-secondary" id="strategy-btn-reset-defaults">恢复默认</button>
+                      <button type="button" class="btn btn-sm btn-danger-outline" id="strategy-btn-delete">删除策略</button>
+                    </div>
+                  </details>
+                </div>
+              </div>
+              <div id="strategy-policy-summary" class="strategy-policy-summary"></div>
+              <div id="strategy-steps" class="strategy-steps"></div>
+              <div class="strategy-editor-foot">
+                <button type="button" class="btn btn-secondary" id="strategy-btn-add-step">添加模块</button>
+              </div>
+            </div>
+          </div>
+
+          <section id="price-comparison" class="strategy-panel hidden" aria-label="CS2 多平台比价">
+            <div class="compare-head">
+              <div>
+                <span class="strategy-label">CS2 · 人民币 · 只读</span>
+                <h3>同款饰品比价</h3>
+                <p>按已启用的购入策略比较单件报价。只做价格初筛，不锁单、不付款。</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="compare-run">开始比价</button>
+            </div>
+            <p id="compare-status" role="status">按需查询 SteamDT。配置密钥后可直接查询 C5 和 ECO。</p>
+            <div id="compare-results" hidden>
+              <div id="compare-summary"></div>
+              <p id="compare-details"></p>
+              <div class="compare-controls">
+                <input type="search" id="compare-search" aria-label="搜索比价饰品" placeholder="搜索中文名或英文市场名称" />
+                <select id="compare-filter" aria-label="筛选比价结果">
+                  <option value="all">全部饰品</option>
+                  <option value="extra">BUFF 未通过，其他平台通过</option>
+                  <option value="cheaper">比 BUFF 便宜</option>
+                  <option value="passed">有平台通过初筛</option>
+                </select>
+                <span id="compare-count" aria-live="polite"></span>
+              </div>
+              <div class="compare-table">
+                <table aria-label="各平台单件报价及预计成本率">
+                  <thead><tr><th>饰品 / 行情时间</th><th>Steam / 预计净到账</th><th>BUFF</th><th>C5</th><th>悠悠有品</th><th>ECO</th><th>比 BUFF 低</th></tr></thead>
+                  <tbody id="compare-rows"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <div class="strategy-preview-view hidden" id="strategy-preview-view">
+            <section class="strategy-panel decision-browse-panel">
+              <div class="decision-browse-head">
+                <div>
+                  <span class="strategy-label">Decision ledger · 决策解释</span>
+                  <h3>检查记录与预演</h3>
+                  <p>从程序真实执行过的逐件检查进入，查看当时依据，再用固定数据比较既有参数。这里不会提交交易，也不会把预演说成回测。</p>
+                </div>
+                <div class="decision-browse-mark" aria-hidden="true">
+                  <span></span><strong>只读记录</strong><small>固定输入</small>
+                </div>
+              </div>
+
+              <form class="decision-filters" id="decision-filters">
+                <label class="decision-filter-field">
+                  <span>检查类型</span>
+                  <select id="decision-filter-kind">
+                    <option value="buy">买入检查</option>
+                    <option value="sell">普通上架</option>
+                    <option value="reprice">自动调价</option>
+                  </select>
+                </label>
+                <label class="decision-filter-field decision-filter-field--name">
+                  <span>商品名称</span>
+                  <input type="search" id="decision-filter-name" placeholder="输入饰品名称或市场名称" autocomplete="off" />
+                </label>
+                <label class="decision-filter-field">
+                  <span>结果</span>
+                  <select id="decision-filter-status">
+                    <option value="">全部结果</option>
+                    <option value="pass">通过</option>
+                    <option value="reject">拒绝</option>
+                    <option value="wait">等待</option>
+                    <option value="unavailable">数据不可用</option>
+                    <option value="unsupported">不支持</option>
+                  </select>
+                </label>
+                <button type="submit" class="btn btn-primary" id="decision-filter-submit">筛选记录</button>
+              </form>
+
+              <div class="decision-ledger-bar">
+                <div>
+                  <strong id="decision-list-summary">共 0 条检查记录</strong>
+                  <span id="decision-retention">检查记录保留最近 7 天，最多 10,000 条。</span>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="decision-reload">刷新列表</button>
+              </div>
+
+              <div class="decision-list-error hidden" id="decision-list-error" role="alert"></div>
+              <div class="decision-list-warning hidden" id="decision-recording-warning" role="status"></div>
+              <div class="decision-empty hidden" id="decision-empty"></div>
+              <div class="decision-record-list" id="decision-list" aria-live="polite"></div>
+
+              <div class="decision-pagination">
+                <button type="button" class="btn btn-secondary btn-sm" id="decision-page-prev">上一页</button>
+                <span id="decision-page-label">第 1 / 1 页</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="decision-page-next">下一页</button>
+              </div>
+            </section>
+
+            <section class="decision-detail hidden" id="decision-detail" aria-live="polite"></section>
+          </div>
+
+          <div class="strategy-modules-view hidden" id="strategy-modules-view">
+            <div class="strategy-panel">
+              <div class="strategy-panel-head">
+                <div>
+                  <span class="strategy-label">模块说明书</span>
+                  <strong>模块管理</strong>
+                </div>
+                <div class="strategy-editor-actions">
+                  <button type="button" class="btn btn-secondary" id="strategy-btn-import-module">导入用户模块</button>
+                  <input id="strategy-module-import-file" type="file" accept=".json" hidden />
+                </div>
+              </div>
+              <label class="strategy-library-search"><span>查找模块</span><input type="search" id="strategy-library-search" placeholder="搜索成本、波动、数量、定价…" /></label>
+              <div id="strategy-modules-list" class="strategy-modules-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-settings" class="panel">
+        <div class="settings-layout">
+          <div class="device-appearance">
+            <label for="workspace-theme">界面外观（仅此浏览器）<span>切换后立即生效</span></label>
+            <select id="workspace-theme">
+              <option value="system">跟随系统</option>
+              <option value="light">浅色</option>
+              <option value="dark">深色</option>
+            </select>
+          </div>
+          <p id="defaults-notice" hidden>保存到服务器，切回常规业务服务时启用。本轮托管交易沿用原策略、付款渠道与预算。</p>
+          <div class="save-strip">
+            <span id="settings-state" role="status">正在读取保存的设置…</span>
+            <button type="button" id="btn-save-config" class="btn btn-primary" disabled>保存更改</button>
+          </div>
+          <div class="settings-group system-actions">
+            <div><h2>程序控制</h2><p class="dashboard-meta">停止任务只暂停购买；退出程序会同时停止所有后台任务。</p></div>
+            <button id="btn-quit" class="btn btn-danger-outline">退出程序</button>
+          </div>
+          <div class="settings-group">
+            <h2>SteamDT 数据源</h2>
+            <div class="form-grid">
+              <div class="field">
+                <label for="cfg-games">SteamDT 类型</label>
+                <input id="cfg-games" placeholder="e.g. swap" />
+              </div>
+              <div class="field">
+                <label for="cfg-platforms">行情来源</label>
+                <input id="cfg-platforms" placeholder="BUFF" aria-describedby="platforms-hint" />
+                <span id="platforms-hint" class="field-hint">多个平台用逗号分隔。只有 BUFF 的 CS2 单件可自动下单，其他来源仅供比价。</span>
+              </div>
+              <div class="field">
+                <label for="cfg-sort_by">排序方式</label>
+                <select id="cfg-sort_by">
+                  <option value="sell">最优寄售</option>
+                  <option value="buy">最优求购</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfg-min_price">最低价</label>
+                  <input type="number" id="cfg-min_price" min="0" step="0.01" />
+                </div>
+                <div class="field">
+                  <label for="cfg-max_price">最高价</label>
+                  <input type="number" id="cfg-max_price" step="0.01" />
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfg-min_volume">SteamDT 初筛最低成交量</label>
+                  <input type="number" id="cfg-min_volume" min="0" step="1" title="仅用于从 SteamDT 分价段获取候选" />
+                </div>
+                <div class="field">
+                  <label for="cfg-steam_min_volume_24h">Steam 近 24 小时最低成交量（默认）</label>
+                  <input type="number" id="cfg-steam_min_volume_24h" min="1" step="1" title="自定义策略可单独设置该门槛。无法核验时跳过。" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <h2>Buff 支付</h2>
+            <div class="form-grid">
+              <div class="field">
+                <label for="cfg-pay_method">自动付款渠道</label>
+                <select id="cfg-pay_method">
+                  <option value="alipay">支付宝 (Alipay)</option>
+                  <option value="wechat">微信 (WeChat)</option>
+                </select>
+                <span class="field-hint">仅执行 BUFF · CS2 单件，须已在平台开通自动扣款。未核实扣款时暂停新买入，不要求网页付款。其他平台和 DOTA 2 不下单。</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <h2>启动时间限制</h2>
+            <div class="form-grid">
+              <div class="field field--switch">
+                <label class="checkbox-wrapper">
+                  <input type="checkbox" id="cfg-start-time-limit-enabled" />
+                  <span>启用启动时间限制</span>
+                </label>
+                <span class="field-hint">开启后，仅在下方时段内执行倒余额（拉取/购买）；非时段内会等待。</span>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfg-start-time-hour">开始时间（几点）</label>
+                  <input type="number" id="cfg-start-time-hour" min="0" max="23" placeholder="8"
+                    title="0–23，例 8 表示 8:00" />
+                </div>
+                <div class="field">
+                  <label for="cfg-end-time-hour">结束时间（几点）</label>
+                  <input type="number" id="cfg-end-time-hour" min="0" max="23" placeholder="22"
+                    title="0–23，例 22 表示 22:00" />
+                </div>
+              </div>
+              <button type="button" id="use-browser-timezone" class="dashboard-link">使用当前设备时区</button>
+              <span class="field-hint" id="cfg-timezone-display">
+                时间判断采用任务保存的时区。
+              </span>
+            </div>
+          </div>
+
+          <div class="settings-group protected-setting">
+            <h2>Steam 令牌</h2>
+            <div class="form-grid">
+              <div class="field">
+                <label for="cfg-steam-shared-secret">shared_secret</label>
+                <input type="password" id="cfg-steam-shared-secret"
+                  placeholder="* 必填 — 从 Steam 手机令牌中提取的 shared_secret (Base64)" autocomplete="new-password" />
+              </div>
+              <div class="field field--switch">
+                <label class="checkbox-wrapper">
+                  <input type="checkbox" id="cfg-steam-auto-confirm" />
+                  <span>自动确认上架</span>
+                </label>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfg-steam-identity-secret">identity_secret</label>
+                  <input type="password" id="cfg-steam-identity-secret"
+                    placeholder="* 必填 — Steam 手机确认 identity_secret (Base64)" autocomplete="new-password" />
+                </div>
+                <div class="field">
+                  <label for="cfg-steam-device-id">device_id</label>
+                  <input type="password" id="cfg-steam-device-id" placeholder="可留空，自动生成"
+                    autocomplete="new-password" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <h2>通知与持仓报告</h2>
+            <div class="form-grid">
+              <div class="field-row">
+                <div class="field protected-setting">
+                  <label for="cfg-pushplus_token">PushPlus Token</label>
+                  <input type="password" id="cfg-pushplus_token" placeholder="选填，接收异常和持仓通知"
+                    autocomplete="new-password" />
+                </div>
+                <div class="field">
+                  <label for="cfg-holdings_report_interval_hours">定时回报间隔（小时）</label>
+                  <input type="number" id="cfg-holdings_report_interval_hours" min="0" max="720" placeholder="0"
+                    title="每隔 N 小时定时推送一次持有饰品回报；0 = 关闭定时回报" />
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfg-holdings_report_change_threshold_pct">紧急跌幅阈值（%）</label>
+                  <input type="number" id="cfg-holdings_report_change_threshold_pct" min="1" max="100" step="1"
+                    placeholder="20" title="现市价跌幅（相对上次记录）>= 此值时自动发送紧急回报；默认 20%" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <h2>系统参数</h2>
+            <div class="form-grid">
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfg-retry_interval_seconds">无符合时重试间隔（秒）</label>
+                  <input type="number" id="cfg-retry_interval_seconds" min="60" placeholder="300"
+                    title="暂无符合条件或本轮回无稳定品时，等待多少秒后重新拉取判定" />
+                </div>
+                <div class="field">
+                  <label for="cfg-inv-refresh">库存自动刷新 (秒)</label>
+                  <input type="number" id="cfg-inv-refresh" min="600" placeholder="600"
+                    title="库存自动刷新间隔，默认10分钟；过短会频繁触发出售阶段和Steam在售列表获取" />
+                </div>
+                <div class="field">
+                  <label for="cfg-current-price-refresh-minutes">操作记录现市场价刷新间隔 (分钟)</label>
+                  <input type="number" id="cfg-current-price-refresh-minutes" min="1" placeholder="10"
+                    title="仅在此间隔过后再次打开/刷新操作记录时才请求 Steam 现价" />
+                </div>
+                <div class="field">
+                  <label for="cfg-exchange-refresh-hours">汇率刷新间隔(小时)</label>
+                  <input type="number" id="cfg-exchange-refresh-hours" min="0" step="0.5" placeholder="0"
+                    title="每隔多少小时自动查询一次汇率，0 表示关闭" />
+                </div>
+                <div class="field field--switch">
+                  <label class="checkbox-wrapper" title="默认关闭。仅对本程序浏览器登录生成的 Buff 会话生效；手工 Cookie 不会被浏览器 profile 覆盖。">
+                    <input type="checkbox" id="cfg-buff-session-keepalive-enabled" />
+                    <span>启用 Buff 浏览器会话保活</span>
+                  </label>
+                </div>
+                <div class="field">
+                  <label for="cfg-session-keepalive-hours">会话保活间隔(小时)</label>
+                  <input type="number" id="cfg-session-keepalive-hours" min="0.5" step="0.5" placeholder="4"
+                    title="开启后首次保活也会等待完整间隔；流水线或结账期间不会执行" />
+                </div>
+                <div class="field">
+                  <label for="cfg-buff-session-check-interval-minutes">BUFF 登录自动检测间隔(分钟)</label>
+                  <input type="number" id="cfg-buff-session-check-interval-minutes" min="0" step="5" placeholder="60"
+                    title="后台每隔多少分钟只读检测一次 BUFF 登录状态（最低 15 分钟，0 表示关闭）；检测到失效会通知并自动停止买入任务" />
+                </div>
+                <div class="field" hidden>
+                  <label for="cfg-ui_scale">内置窗口缩放比例</label>
+                  <select id="cfg-ui_scale">
+                    <option value="0.7">70%</option>
+                    <option value="0.8">80%</option>
+                    <option value="0.9">90%</option>
+                    <option value="1.0" selected>100% (默认)</option>
+                    <option value="1.1">110%</option>
+                    <option value="1.2">120%</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <h2>Steam 折扣数据</h2>
+            <div class="form-grid">
+              <div class="field field--switch">
+                <label class="checkbox-wrapper">
+                  <input type="checkbox" id="cfg-steam-deals-enabled" />
+                  <span>启用 Steam 折扣数据抓取</span>
+                </label>
+                <span class="field-hint">注意：该功能必须搭配代理池使用，若未配置代理将无法抓取数据。</span>
+              </div>
+              <div class="field-row field-row--3">
+                <div class="field">
+                  <label for="cfg-steam-deals-auto-refresh-days">自动更新间隔 (天)</label>
+                  <input type="number" id="cfg-steam-deals-auto-refresh-days" min="0" placeholder="7"
+                    title="距离上次更新超过此天数则自动获取，0=关闭自动更新" />
+                </div>
+                <div class="field">
+                  <label for="cfg-steam-deals-game-threads">游戏并发数</label>
+                  <input type="number" id="cfg-steam-deals-game-threads" min="1" max="20" placeholder="5"
+                    title="同时处理几个游戏" />
+                </div>
+                <div class="field">
+                  <label for="cfg-steam-deals-region-threads">区域并发数</label>
+                  <input type="number" id="cfg-steam-deals-region-threads" min="1" max="16" placeholder="16"
+                    title="每个游戏同时查询几个区域" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button id="btn-export-config" class="btn btn-secondary">导出配置</button>
+            <label class="btn btn-secondary file-btn">
+              导入配置
+              <input id="cfg-import-file" type="file" accept=".json" hidden />
+            </label>
+            <button id="btn-data-init" class="btn btn-danger" type="button">恢复出厂设置</button>
+            <button id="btn-sync-sold" class="btn btn-secondary" type="button">同步售出/持有</button>
+            <button id="btn-repair-error" class="btn btn-danger-outline" type="button">紧急修复</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-inventory" class="panel">
+        <div class="panel-toolbar">
+          <div class="toolbar-stat">
+            <span class="label">库存总数</span>
+            <span class="value" id="inv-count">0</span>
+          </div>
+          <div class="toolbar-stat">
+            <span class="label">库存价值</span>
+            <span class="value mono" id="inv-total-value">0.00</span>
+          </div>
+          <div class="toolbar-stat">
+            <span class="label">税后价值</span>
+            <span class="value mono" id="inv-tax-value">0.00</span>
+          </div>
+          <button id="btn-refresh-inventory" class="btn btn-sm btn-secondary">立即刷新</button>
+          <span id="inv-data-status" class="muted small" role="status">库存尚未刷新</span>
+        </div>
+        <div class="table-container" tabindex="0" role="region" aria-label="库存物品表">
+          <table id="inv-table">
+            <thead>
+              <tr>
+                <th scope="col">图片</th>
+                <th scope="col">物品名称</th>
+                <th scope="col">链接</th>
+                <th scope="col">可出售</th>
+                <th scope="col">可交易</th>
+                <th scope="col">解禁时间</th>
+                <th scope="col">最低价</th>
+                <th scope="col">状态说明</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="panel-steam-guard" class="panel">
+        <div class="steam-token-page">
+          <div class="steam-token-glow" aria-hidden="true"></div>
+          <div class="steam-token-card">
+            <h2 class="steam-token-title">Steam 令牌</h2>
+            <button type="button" id="steam-token-circle" class="steam-token-circle" aria-label="显示或复制 Steam 令牌">
+              <svg class="steam-token-ring" viewBox="0 0 260 260" aria-hidden="true">
+                <defs>
+                  <linearGradient id="steam-ring-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#00a8ff"></stop>
+                    <stop offset="100%" stop-color="#005bff"></stop>
+                  </linearGradient>
+                </defs>
+                <circle cx="130" cy="130" r="110" class="steam-ring-bg"></circle>
+                <circle id="steam-progress-circle" cx="130" cy="130" r="110" class="steam-ring-fg"></circle>
+              </svg>
+              <span class="steam-token-inner" id="steam-token-inner">
+                <span class="steam-code-wrap">
+                  <span id="steam-code-text" class="steam-code-text">-----</span>
+                  <span id="steam-code-subtitle" class="steam-code-subtitle">点击显示令牌</span>
+                </span>
+              </span>
+            </button>
+            <p class="steam-token-tip" id="steam-token-tip">您的账号受到 Steam Guard 保护</p>
+          </div>
+        </div>
+      </section>
+
+
+      <section id="panel-proxy" class="panel">
+
+        <div class="proxy-hero">
+          <div class="proxy-hero-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="32" height="32" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="2" y1="12" x2="22" y2="12"></line>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z">
+              </path>
+            </svg>
+          </div>
+          <div class="proxy-hero-text">
+            <h2>代理 IP 池管理</h2>
+            <p>管理出口代理节点，支持策略切换、连通性检测与批量导入</p>
+          </div>
+        </div>
+
+        <div id="proxy-load-error" class="proxy-load-error hidden" role="alert">
+          <span id="proxy-load-error-msg">代理池配置加载失败，已暂停保存以防覆盖现有节点。</span>
+          <button type="button" id="btn-proxy-retry-load" class="btn btn-sm btn-secondary">重新加载</button>
+        </div>
+
+        <div class="proxy-section">
+          <div class="proxy-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true">
+              <path d="M12 22c4-2 8-4 8-10V5l-8-3-8 3v7c0 6 4 8 8 10z"></path>
+            </svg>
+            <span>路由策略</span>
+          </div>
+          <div class="proxy-strategy-grid">
+            <button type="button" class="proxy-strategy-card active" data-strategy="1" aria-pressed="true">
+              <span class="proxy-strategy-icon proxy-strategy-icon--1" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22">
+                  <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                  <polyline points="9 22 9 12 15 12 15 22"></polyline>
+                </svg>
+              </span>
+              <span class="proxy-strategy-label">策略 1</span>
+              <span class="proxy-strategy-desc">本机优先<br><small>失败或超时后切换代理重试</small></span>
+              <span class="proxy-strategy-check" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="14" height="14">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+              </span>
+            </button>
+            <button type="button" class="proxy-strategy-card" data-strategy="2" aria-pressed="false">
+              <span class="proxy-strategy-icon proxy-strategy-icon--2" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="2" y1="12" x2="22" y2="12"></line>
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z">
+                  </path>
+                </svg>
+              </span>
+              <span class="proxy-strategy-label">策略 2</span>
+              <span class="proxy-strategy-desc">完全走代理<br><small>所有请求经代理池轮询发出</small></span>
+              <span class="proxy-strategy-check" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="14" height="14">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+              </span>
+            </button>
+            <button type="button" class="proxy-strategy-card" data-strategy="3" aria-pressed="false">
+              <span class="proxy-strategy-icon proxy-strategy-icon--3" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22">
+                  <line x1="1" y1="1" x2="23" y2="23"></line>
+                  <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+                  <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+                  <path d="M10.71 5.05A16 16 0 0 1 22.56 9"></path>
+                  <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                  <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                </svg>
+              </span>
+              <span class="proxy-strategy-label">策略 3</span>
+              <span class="proxy-strategy-desc">关闭代理<br><small>全部走本机，代理池停用</small></span>
+              <span class="proxy-strategy-check" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="14" height="14">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+              </span>
+            </button>
+          </div>
+        </div>
+
+
+        <div class="proxy-section">
+          <div class="proxy-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z">
+              </path>
+            </svg>
+            <span>测试参数</span>
+          </div>
+          <div class="proxy-test-params">
+            <div class="field">
+              <label for="proxy-test-url">检测目标 URL</label>
+              <input id="proxy-test-url" type="url" placeholder="https://ipv4.webshare.io/" />
+            </div>
+            <div class="field">
+              <label for="proxy-timeout">超时时间（秒）</label>
+              <input id="proxy-timeout" type="number" min="3" max="60" placeholder="10" style="max-width:100px" />
+            </div>
+            <div class="field">
+              <label for="proxy-webshare-apikey">Webshare API Key</label>
+              <input id="proxy-webshare-apikey" type="password" placeholder="填入后可点击「获取订阅」自动导入"
+                style="max-width:320px" autocomplete="new-password" />
+            </div>
+          </div>
+        </div>
+
+
+        <div class="proxy-section">
+          <div class="proxy-section-header">
+            <div class="proxy-section-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true">
+                <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                <line x1="8" y1="21" x2="16" y2="21"></line>
+                <line x1="12" y1="17" x2="12" y2="21"></line>
+              </svg>
+              <span>代理节点列表</span>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <button type="button" id="btn-proxy-webshare" class="btn btn-sm btn-primary">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                  <polyline points="8 17 12 21 16 17"></polyline>
+                  <line x1="12" y1="12" x2="12" y2="21"></line>
+                  <path d="M20.88 18.09A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.36"></path>
+                </svg>
+                <span class="btn-label">获取订阅</span>
+              </button>
+              <button type="button" id="btn-proxy-clear" class="btn btn-sm btn-danger-outline">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6l-1 14H6L5 6"></path>
+                  <path d="M10 11v6M14 11v6"></path>
+                  <path d="M9 6V4h6v2"></path>
+                </svg>
+                <span class="btn-label">清除全部</span>
+              </button>
+              <button type="button" id="btn-proxy-test" class="btn btn-sm btn-secondary">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                  <polyline points="1 4 1 10 7 10"></polyline>
+                  <path d="M3.51 15a9 9 0 1 0 .49-3.57"></path>
+                </svg>
+                <span class="btn-label">测试连通性</span>
+              </button>
+            </div>
+          </div>
+          <div class="table-container" tabindex="0" role="region" aria-label="代理节点列表">
+            <table id="proxy-list-table">
+              <thead>
+                <tr>
+                  <th scope="col" style="width:48px">#</th>
+                  <th scope="col">节点地址</th>
+                  <th scope="col">用户名</th>
+                  <th scope="col" style="width:90px">连接状态</th>
+                  <th scope="col" style="width:90px">延迟</th>
+                  <th scope="col" style="width:130px">检测 IP</th>
+                  <th scope="col" style="width:70px">操作</th>
+                </tr>
+              </thead>
+              <tbody id="proxy-list-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+
+        <div class="proxy-section">
+          <div class="proxy-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>添加单条代理</span>
+          </div>
+          <div class="proxy-add-row">
+            <input id="proxy-add-host" type="text" placeholder="IP 地址 / 主机名" aria-label="IP 地址或主机名" />
+            <input id="proxy-add-port" type="number" placeholder="端口" min="1" max="65535" style="max-width:100px" aria-label="代理端口" />
+            <input id="proxy-add-user" type="text" placeholder="用户名（可选）" aria-label="代理用户名" />
+            <input id="proxy-add-pass" type="password" placeholder="密码（可选）" autocomplete="new-password" aria-label="代理密码" />
+            <button type="button" id="btn-proxy-add" class="btn btn-sm btn-primary">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              <span class="btn-label">添加</span>
+            </button>
+          </div>
+        </div>
+
+
+        <div class="proxy-section">
+          <div class="proxy-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true">
+              <polyline points="16 16 12 12 8 16"></polyline>
+              <line x1="12" y1="12" x2="12" y2="21"></line>
+              <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"></path>
+            </svg>
+            <span>批量导入</span>
+          </div>
+          <p class="proxy-bulk-hint">每行一条，格式：<code>ip:port:username:password</code>（无认证可只填 <code>ip:port</code>）</p>
+          <textarea id="proxy-bulk-input" class="proxy-bulk-textarea" rows="6" aria-label="批量导入代理列表"
+            placeholder="31.59.20.176:6754:xznlbhkj:7msoi8kphvpd&#10;23.95.150.145:6114:xznlbhkj:7msoi8kphvpd&#10;..."></textarea>
+          <div style="margin-top:8px">
+            <button type="button" id="btn-proxy-bulk-import" class="btn btn-sm btn-secondary">
+              解析并导入
+            </button>
+          </div>
+        </div>
+
+
+        <div class="proxy-footer">
+          <button type="button" id="btn-proxy-save" class="btn btn-primary">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+              <polyline points="17 21 17 13 7 13 7 21"></polyline>
+              <polyline points="7 3 7 8 15 8"></polyline>
+            </svg>
+            <span class="btn-label">保存代理池配置</span>
+          </button>
+        </div>
+      </section>
+
+      <section id="panel-debug" class="panel">
+        <section id="run-events" hidden aria-label="托管运行日志">
+          <header><h2>运行日志</h2><button type="button" class="dashboard-link" data-dashboard-tab="auto">返回任务</button></header>
+          <div class="event-filters">
+            <input type="search" id="event-query" aria-label="搜索运行日志" placeholder="搜索扫描、下单、对账…" maxlength="80">
+            <select id="event-level" aria-label="日志级别"><option value="all">全部级别</option><option value="info">信息</option><option value="warn">提醒</option><option value="error">异常</option></select>
+            <select id="event-period" aria-label="日志时间"><option value="0">近 30 天</option><option value="1">近 1 小时</option><option value="24">近 24 小时</option><option value="168">近 7 天</option></select>
+            <button type="button" id="event-refresh" class="btn btn-secondary">刷新</button>
+          </div>
+          <div class="event-status" role="status"><span id="event-summary">正在读取记录…</span><button id="event-live" type="button" class="dashboard-link">暂停刷新</button></div>
+          <div class="event-scroll">
+            <ol id="event-list"></ol>
+            <button id="event-more" class="btn btn-secondary" type="button" hidden>加载更早记录</button>
+          </div>
+          <p class="dashboard-meta">保留近 30 天的任务变化与进度采样。实际成交请到交易中心核对。</p>
+        </section>
+        <div class="console-wrapper">
+          <div class="console-toolbar">
+            <div class="console-filters">
+              <input id="log-search" type="text" placeholder="搜索日志关键词..." />
+              <select id="log-level">
+                <option value="all">所有级别</option>
+                <option value="info">Info</option>
+                <option value="error">Error</option>
+                <option value="warn">Warn</option>
+              </select>
+              <label class="checkbox-wrapper">
+                <input type="checkbox" id="cfg-verbose-debug">
+                <span>详细模式</span>
+              </label>
+              <label class="checkbox-wrapper">
+                <input type="checkbox" id="cfg-steam-listings-debug">
+                <span>Steam 解析调试</span>
+              </label>
+              <span class="console-stats">
+                <span class="log-count-badge" id="log-count-badge">0 行</span>
+              </span>
+            </div>
+            <div class="console-actions">
+              <button id="btn-toggle-scroll" class="icon-btn" title="切换自动滚动">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="17 11 12 6 7 11" />
+                  <polyline points="17 18 12 13 7 18" />
+                </svg>
+                自动滚动：开
+              </button>
+              <button id="btn-toggle-pause" class="icon-btn" title="暂停/继续刷新">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <rect x="6" y="4" width="4" height="16" />
+                  <rect x="14" y="4" width="4" height="16" />
+                </svg>
+                暂停
+              </button>
+              <button id="btn-clear-log" class="icon-btn" title="清空日志">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="3 6 5 6 21 6" />
+                  <path d="M19 6l-1 14H6L5 6" />
+                  <path d="M10 11v6M14 11v6" />
+                  <path d="M9 6V4h6v2" />
+                </svg>
+                清空
+              </button>
+              <button id="btn-download-log" class="icon-btn" title="下载日志到本地">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="8 17 12 21 16 17" />
+                  <line x1="12" y1="12" x2="12" y2="21" />
+                  <path d="M20.88 18.09A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.36" />
+                </svg>
+                下载
+              </button>
+              <button id="btn-export-log" class="icon-btn" title="保存日志到服务器 log/ 文件夹">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+                导出日志
+              </button>
+            </div>
+          </div>
+          <pre id="log-output" class="console-body" data-last-index="0"></pre>
+        </div>
+      </section>
+
+
+
+
+      <section id="panel-gift" class="panel">
+
+        <div class="gift-hero">
+          <div class="gift-hero-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="32" height="32">
+              <polyline points="20 12 20 22 4 22 4 12"></polyline>
+              <rect x="2" y="7" width="20" height="5"></rect>
+              <line x1="12" y1="22" x2="12" y2="7"></line>
+              <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path>
+              <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path>
+            </svg>
+          </div>
+          <div class="gift-hero-text">
+            <h2>Steam 自动赠礼</h2>
+            <p>选择好友与商品，一键完成全自动礼物发送流程</p>
+          </div>
+
+          <div class="gift-wallet-area">
+            <div class="gift-wallet-label">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                <rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect>
+                <line x1="1" y1="10" x2="23" y2="10"></line>
+              </svg>
+              Steam 钱包
+            </div>
+            <div id="gift-wallet-wrap" class="gift-wallet-wrap">
+              <span id="gift-wallet-balance" class="gift-wallet-balance">--</span>
+            </div>
+            <button id="btn-gift-refresh-balance" class="gift-wallet-refresh" title="刷新余额">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="13" height="13">
+                <polyline points="1 4 1 10 7 10"></polyline>
+                <path d="M3.51 15a9 9 0 1 0 .49-3.57"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+
+
+        <div class="gift-section">
+          <div class="gift-section-header">
+            <div class="gift-section-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+              </svg>
+              <span>好友列表</span>
+              <span id="gift-friends-count" class="badge">0</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <input id="gift-friend-search" placeholder="搜索好友名称或 SteamID..." class="gift-search-input" />
+              <button id="btn-gift-fetch-friends" class="btn btn-primary btn-sm">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="1 4 1 10 7 10"></polyline>
+                  <path d="M3.51 15a9 9 0 1 0 .49-3.57"></path>
+                </svg>
+                获取好友
+              </button>
+            </div>
+          </div>
+          <div id="gift-friends-loading" class="gift-loading hidden">
+            <div class="gift-spinner"></div>
+            <span>正在拉取好友列表...</span>
+          </div>
+          <div id="gift-friends-grid" class="gift-friends-grid"></div>
+          <div id="gift-friends-empty" class="gift-empty hidden">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="40" height="40">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+            </svg>
+            <p>暂无好友，点击「获取好友」按钮拉取列表</p>
+          </div>
+        </div>
+
+
+        <div id="gift-selected-friend" class="gift-selected-friend hidden">
+          <div class="gift-selected-avatar">
+            <img id="gift-sel-avatar" src="" alt="avatar" />
+            <div id="gift-sel-avatar-placeholder" class="avatar-placeholder">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </div>
+          </div>
+          <div class="gift-selected-info">
+            <div class="gift-sel-name" id="gift-sel-name">未选择</div>
+            <div class="gift-sel-id" id="gift-sel-id">--</div>
+          </div>
+          <button class="btn btn-sm btn-ghost" id="btn-gift-clear-friend">取消选择</button>
+        </div>
+
+
+        <div class="gift-section">
+          <div class="gift-section-header">
+            <div class="gift-section-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+                <line x1="7" y1="7" x2="7.01" y2="7"></line>
+              </svg>
+              <span>选择商品</span>
+            </div>
+          </div>
+          <div class="gift-url-row">
+            <input id="gift-store-url" type="url" placeholder="粘贴 Steam 商店链接，例如 https://store.steampowered.com/app/730/"
+              class="gift-url-input" />
+            <button id="btn-gift-fetch-editions" class="btn btn-secondary btn-sm">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              解析商品
+            </button>
+          </div>
+          <div id="gift-editions-loading" class="gift-loading hidden">
+            <div class="gift-spinner"></div>
+            <span>正在获取商品版本列表...</span>
+          </div>
+
+          <div id="gift-game-preview" class="gift-game-preview hidden">
+            <img id="gift-game-img" src="" alt="game cover" class="gift-game-img" />
+            <div class="gift-game-meta">
+              <div class="gift-game-title" id="gift-game-title"></div>
+              <div class="gift-game-appid" id="gift-game-appid"></div>
+            </div>
+          </div>
+
+          <div id="gift-editions-list" class="gift-editions-list"></div>
+        </div>
+
+
+        <div class="gift-send-bar">
+          <div class="gift-send-summary">
+            <div class="gift-send-info" id="gift-send-info">请选择好友和商品</div>
+          </div>
+          <button id="btn-gift-send" class="btn btn-primary gift-send-btn" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="20 12 20 22 4 22 4 12"></polyline>
+              <rect x="2" y="7" width="20" height="5"></rect>
+              <line x1="12" y1="22" x2="12" y2="7"></line>
+              <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path>
+              <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path>
+            </svg>
+            <span id="gift-send-label">发送礼物</span>
+          </button>
+        </div>
+
+
+        <div id="gift-progress-panel" class="gift-progress-panel hidden">
+          <div class="gift-progress-header">
+            <div class="gift-progress-title">
+              <div id="gift-progress-spinner" class="gift-spinner"></div>
+              <span id="gift-progress-title-text">赠礼进行中...</span>
+            </div>
+            <button id="btn-gift-progress-close" class="icon-btn" title="收起进度，交易仍会继续" aria-label="收起进度，交易仍会继续">✕</button>
+          </div>
+          <div class="gift-progress-steps" id="gift-progress-steps">
+
+          </div>
+          <div id="gift-progress-result" class="gift-progress-result hidden">
+            <div id="gift-progress-result-icon" class="gift-result-icon"></div>
+            <div id="gift-progress-result-msg" class="gift-result-msg"></div>
+          </div>
+        </div>
+      </section>
+
+
+      <section id="panel-steam-deals" class="panel">
+
+
+        <div class="sd-header-bar">
+          <div class="sd-header-left">
+            <div class="sd-update-badge" id="steam-deals-update-info">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
+              </svg>
+              <span>尚未获取数据</span>
+            </div>
+            <span id="steam-deals-total-count" class="sd-count-badge"></span>
+            <span id="steam-deals-progress" class="sd-progress-badge hidden"></span>
+          </div>
+          <div class="sd-header-actions">
+            <button id="steam-deals-fetch-btn" class="btn btn-primary btn-sm sd-fetch-btn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+              </svg>
+              获取数据
+            </button>
+            <button id="steam-deals-reset-btn" class="btn btn-secondary btn-sm sd-fetch-btn" title="清空旧进度和旧数据后重新全量扫描">
+              重新扫描
+            </button>
+          </div>
+        </div>
+
+
+        <div class="sd-filters-card">
+          <div class="sd-search-row">
+            <div class="sd-search-box">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="7"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input id="steam-deals-search-input" type="text" placeholder="输入游戏名称搜索..." />
+            </div>
+          </div>
+          <div class="sd-filter-row">
+            <div class="sd-filter-group">
+              <label for="steam-deals-region">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="2" y1="12" x2="22" y2="12"></line>
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z">
+                  </path>
+                </svg>
+                地区价格
+              </label>
+              <select id="steam-deals-region">
+                <option value="">全部区域</option>
+                <option value="cn">🇨🇳 中国</option>
+                <option value="ru">🇷🇺 俄罗斯</option>
+                <option value="kz">🇰🇿 哈萨克斯坦</option>
+                <option value="ua">🇺🇦 乌克兰</option>
+                <option value="pk">🇵🇰 南亚</option>
+                <option value="tr">🇹🇷 土耳其</option>
+                <option value="ar">🇦🇷 阿根廷</option>
+                <option value="az">🇦🇿 阿塞拜疆</option>
+                <option value="vn">🇻🇳 越南</option>
+                <option value="id">🇮🇩 印尼</option>
+                <option value="in">🇮🇳 印度</option>
+                <option value="br">🇧🇷 巴西</option>
+                <option value="cl">🇨🇱 智利</option>
+                <option value="jp">🇯🇵 日本</option>
+                <option value="hk">🇭🇰 中国香港</option>
+                <option value="ph">🇵🇭 菲律宾</option>
+              </select>
+            </div>
+            <div class="sd-filter-group">
+              <label for="steam-deals-sort">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="4" y1="6" x2="20" y2="6"></line>
+                  <line x1="4" y1="12" x2="16" y2="12"></line>
+                  <line x1="4" y1="18" x2="12" y2="18"></line>
+                </svg>
+                排序方式
+              </label>
+              <select id="steam-deals-sort">
+                <option value="default_recommend|desc">默认推荐 (威尔逊区间法，95% 置信)</option>
+                <option value="region_value|desc">跨区价值比 高→低（2000+评论）</option>
+                <option value="discount_abs|desc">折扣额度 大→小（原价差值）</option>
+                <option value="positive_rate|desc">好评率 高→低</option>
+                <option value="total_reviews|desc">评论数 多→少</option>
+                <option value="price_diff|desc">差价 大→小</option>
+                <option value="name|asc">名称 A → Z</option>
+              </select>
+            </div>
+            <div class="sd-filter-group">
+              <label for="steam-deals-status-filter">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                </svg>
+                史低筛选
+              </label>
+              <select id="steam-deals-status-filter">
+                <option value="">全部状态</option>
+                <option value="新史低">🔥 新史低</option>
+                <option value="平史低">🏷️ 平史低</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+
+        <div id="steam-deals-grid" class="steam-game-grid"></div>
+
+
+        <div id="steam-deals-sentinel" class="steam-deals-sentinel">
+          <div class="steam-deals-loading hidden" id="steam-deals-loading">
+            <div class="spinner-ring"></div>
+            <span>加载更多...</span>
+          </div>
+          <div id="steam-deals-error" class="steam-deals-error hidden" role="alert">
+            <span id="steam-deals-error-msg">加载失败</span>
+            <button type="button" id="btn-steam-deals-retry" class="btn btn-sm btn-secondary">重试</button>
+          </div>
+          <div id="steam-deals-empty" class="steam-deals-empty hidden">
+            <svg viewBox="0 0 24 24" width="48" height="48" stroke="currentColor" stroke-width="1.5" fill="none" aria-hidden="true">
+              <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <path d="M16 10a4 4 0 0 1-8 0"></path>
+            </svg>
+            <p>暂无数据，请点击上方「获取数据」按钮开始抓取</p>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+  <div id="toast-host" popover="manual"></div>
+  <button type="button" id="scroll-top-btn" class="scroll-to-top" aria-label="回到顶部">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+      <polyline points="18 15 12 9 6 15"></polyline>
+    </svg>
+  </button>
+
+  <dialog id="edit-tx-overlay" class="relogin-overlay" aria-labelledby="edit-tx-title" closedby="any">
+    <div class="relogin-modal">
+      <h3 id="edit-tx-title">编辑记录</h3>
+      <div class="form-grid" style="margin:12px 0">
+        <div class="field">
+          <label for="edit-tx-name">物品名称</label>
+          <input type="text" id="edit-tx-name" />
+        </div>
+        <div class="field">
+          <label for="edit-tx-price">金额</label>
+          <input type="number" id="edit-tx-price" step="0.01" min="0.01" />
+        </div>
+        <div class="field" id="edit-tx-market-price-wrap">
+          <label for="edit-tx-market-price">购入市场价（可选）</label>
+          <input type="number" id="edit-tx-market-price" step="0.01" min="0" placeholder="购买时 Steam 最低价" />
+        </div>
+        <div class="field" style="display:none">
+          <label for="edit-tx-goods-id">Buff goods_id（可选）</label>
+          <input type="number" id="edit-tx-goods-id" min="0" />
+        </div>
+        <div class="field" id="edit-tx-assetid-wrap">
+          <label for="edit-tx-assetid">assetid（可选）</label>
+          <input type="text" id="edit-tx-assetid" placeholder="Steam 资产 ID" />
+        </div>
+        <div class="field" id="edit-tx-listing-wrap">
+          <label for="edit-tx-listing">状态</label>
+          <select id="edit-tx-listing">
+            <option value="0">持有中</option>
+            <option value="1">出售中</option>
+            <option value="2">待收货</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <button type="button" id="edit-tx-cancel" class="btn btn-secondary">取消</button>
+        <button type="button" id="edit-tx-save" class="btn btn-primary">保存</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="sell-tx-overlay" class="relogin-overlay" aria-labelledby="sell-tx-title" closedby="any">
+    <div class="relogin-modal">
+      <h3 id="sell-tx-title">售出</h3>
+      <p class="muted small" id="sell-tx-item-name"></p>
+      <div class="field" style="margin:12px 0">
+        <label for="sell-tx-price">实际到手金额（税后）</label>
+        <input type="number" id="sell-tx-price" step="0.01" min="0.01" placeholder="填写 Steam 实际到账金额" />
+        <span class="field-hint">记录时会换算为税前出售价，与自动售出记录保持一致。</span>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <button type="button" id="sell-tx-cancel" class="btn btn-secondary">取消</button>
+        <button type="button" id="sell-tx-confirm" class="btn btn-primary">确定售出</button>
+      </div>
+    </div>
+  </dialog>
+
+
+  <dialog id="buff-extension-dialog" class="buff-session-dialog" aria-labelledby="buff-extension-title">
+    <div class="buff-session-dialog-form">
+      <div class="buff-session-dialog-head">
+        <div>
+          <div class="buff-session-kicker">CHROME EXTENSION SETUP</div>
+          <h3 id="buff-extension-title">安装并授权浏览器扩展</h3>
+        </div>
+        <button type="button" id="btn-buff-extension-close" class="buff-session-dialog-close" aria-label="关闭安装说明">×</button>
+      </div>
+      <p class="buff-session-dialog-copy">扩展只在 Chrome 桌面普通窗口中工作。它会在你主动点击导入并再次确认后读取当前 BUFF 会话；页面只接收状态结果，不接收 Cookie。</p>
+      <ol class="buff-session-guide-steps">
+        <li><span>01</span><div><strong>下载并解压</strong><p>下载新版扩展包并解压到固定目录；已有扩展请覆盖原目录，并在扩展管理页点击“重新加载”。</p></div></li>
+        <li><span>02</span><div><strong>打开扩展管理</strong><p>在 Chrome 地址栏打开 <code>chrome://extensions</code>，开启右上角“开发者模式”。</p></div></li>
+        <li><span>03</span><div><strong>加载已解压目录</strong><p>点击“加载已解压的扩展程序”，选择刚才解压出的目录。</p></div></li>
+        <li><span>04</span><div><strong>授权当前服务</strong><p>点击 Chrome 工具栏中的扩展图标，在扩展弹窗中授权当前 SkinPilot 地址。</p></div></li>
+        <li><span>05</span><div><strong>刷新并重试</strong><p>返回本页并刷新页面，再点击“从浏览器导入”。</p></div></li>
+      </ol>
+      <div class="buff-session-dialog-actions buff-session-guide-actions">
+        <a class="btn btn-secondary" href="/api/auth/buff/extension.zip" download>下载扩展包</a>
+        <button type="button" id="btn-buff-extension-done" class="btn btn-primary">知道了</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="buff-manual-dialog" class="buff-session-dialog" aria-labelledby="buff-manual-title">
+    <form id="buff-manual-form" class="buff-session-dialog-form">
+      <div class="buff-session-dialog-head">
+        <div>
+          <div class="buff-session-kicker">MANUAL SESSION IMPORT</div>
+          <h3 id="buff-manual-title">手动填写 BUFF 会话</h3>
+        </div>
+        <button type="button" id="btn-buff-manual-close" class="buff-session-dialog-close" aria-label="关闭手动填写">×</button>
+      </div>
+      <p class="buff-session-dialog-copy">仅粘贴 Cookie 即可；提交时默认使用当前浏览器的 User-Agent。服务端会先验证并核对当前账号，失败不会替换原会话，也不会自动启动买入。</p>
+      <label class="buff-session-field">
+        <span>BUFF Cookie</span>
+        <textarea id="buff-cookies-input" rows="5" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="粘贴完整的 BUFF Cookie"></textarea>
+        <small>只用于本次 import 请求，不写入 localStorage、sessionStorage 或日志。</small>
+      </label>
+      <details id="buff-manual-advanced" class="buff-session-advanced">
+        <summary>高级：覆盖 User-Agent（可选）</summary>
+        <label class="buff-session-field">
+          <span>User-Agent</span>
+          <input id="buff-user-agent-input" type="text" autocomplete="off" spellcheck="false" placeholder="留空则使用当前浏览器 User-Agent" />
+          <small>只有 Cookie 来自其他浏览器或环境时才需要覆盖。</small>
+        </label>
+      </details>
+      <p id="buff-manual-error" class="buff-session-inline-error hidden" role="alert"></p>
+      <div class="buff-session-dialog-actions">
+        <button type="button" id="btn-buff-manual-cancel" class="btn btn-secondary">取消</button>
+        <button type="submit" id="btn-buff-manual-submit" class="btn btn-primary">验证并替换</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="relogin-overlay" class="relogin-overlay" aria-labelledby="relogin-title">
+    <div class="relogin-modal">
+      <h3 id="relogin-title">Steam 登录已过期</h3>
+      <p id="relogin-message">登录已过期，请按当前运行环境打开浏览器登录，或手动填写 Cookie 后继续。</p>
+      <div class="relogin-actions">
+        <button type="button" id="relogin-btn-open" class="btn btn-primary">登录 / 填写 Cookie</button>
+        <button type="button" id="relogin-btn-ok" class="btn btn-primary" disabled>完成登录</button>
+        <button type="button" id="relogin-btn-fail" class="btn btn-secondary">登录失败</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="onboard-wizard-overlay" class="relogin-overlay" aria-labelledby="wizard-title-0">
+    <div class="wizard-modal">
+      <div class="wizard-step active" id="wizard-step-0">
+        <h2 id="wizard-title-0">连接交易账号</h2>
+        <p class="wizard-desc">完成连接不会自动买入。检查预算后，再从任务页启动。</p>
+        <ol class="onboard-list">
+          <li id="onboard-steam"><strong>验证 Steam 账号</strong><span>添加账号并核对当前登录身份</span></li>
+          <li id="onboard-buff"><strong>连接 BUFF</strong><span>确认绑定的是同一个 Steam 账号</span></li>
+          <li><strong>检查买入策略</strong><span>确认本轮预算、运行时段和自动扣款渠道</span></li>
+        </ol>
+        <button type="button" class="dashboard-link" id="wiz-restore-btn">从完整备份恢复</button>
+        <input type="file" id="wiz-restore-file" accept=".json" hidden />
+        <div id="wiz-restore-status" role="status"></div>
+      </div>
+      <div class="wizard-footer">
+        <label class="wizard-no-remind">
+          <input type="checkbox" id="wizard-no-remind" /> 不再显示此引导
+        </label>
+        <div class="wizard-footer-btns">
+          <button type="button" id="wizard-btn-skip" class="btn btn-secondary">跳过</button>
+          <button type="button" id="wizard-btn-next" class="btn btn-primary">开始配置 →</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/js/utils.js?v=skinpilot-3"></script>
+  <script src="/js/theme.js?v=desk-1"></script>
+  <script src="/js/accounts.js?v=desk-1"></script>
+  <script src="/js/console.js?v=ops-2"></script>
+  <script src="/js/steamGuard.js?v=desk-1"></script>
+  <script src="/js/transactions.js?v=desk-1"></script>
+  <script src="/js/trading.js?v=desk-delivery-1"></script>
+  <script src="/js/settings.js?v=ops-2"></script>
+  <script src="/js/proxy.js?v=desk-1"></script>
+  <script src="/js/decision-preview.js?v=desk-1"></script>
+  <script src="/js/price-comparison.js?v=desk-1"></script>
+  <script src="/js/strategies.js?v=skinpilot-2"></script>
+  <script src="/js/buff-session.js?v=desk-1"></script>
+  <script src="/js/dashboard.js?v=ops-2"></script>
+  <script src="/js/main.js?v=ops-2"></script>
+  <script src="/js/gift.js?v=desk-1"></script>
+  <script src="/js/steamDeals.js?v=desk-1"></script>
+</body>
+
+</html>

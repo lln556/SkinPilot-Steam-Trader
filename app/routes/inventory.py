@@ -1,0 +1,237 @@
+"""Inventory routes."""
+import time
+from fastapi import APIRouter
+from app.state import (
+    get_inventory,
+    get_inventory_context,
+    get_inventory_snapshot,
+    is_steam_background_allowed,
+    log,
+    set_inventory,
+)
+from app.inventory_cs2 import scan_cs2_inventory
+from app.config_loader import get_steam_credentials, load_app_config_validated
+from app.shared_market import get_steam_smart_price_cny, batch_fetch_prices
+router = APIRouter()
+_STATE_GET_INVENTORY = get_inventory
+_STATE_SET_INVENTORY = set_inventory
+def _get_steam_smart_price_cny(session, market_hash_name: str, app_id: int = 730):
+    return get_steam_smart_price_cny(session, market_hash_name, app_id=app_id)
+def _enrich_inventory_with_steam_prices(items: list, old_items: list) -> None:
+    """Fill lowest_price on inventory items using shared batch_fetch_prices."""
+    old_price_by_name: dict = {}
+    for it in (old_items or []):
+        name = (it.get("market_hash_name") or it.get("name") or "").strip()
+        p = it.get("lowest_price")
+        if name and p is not None and float(p) > 0:
+            if name not in old_price_by_name:
+                old_price_by_name[name] = float(p)
+    for it in items:
+        name = (it.get("market_hash_name") or it.get("name") or "").strip()
+        it["lowest_price"] = old_price_by_name.get(name, 0)
+    names = set()
+    for it in items:
+        name = (it.get("market_hash_name") or it.get("name") or "").strip()
+        if name:
+            names.add(name)
+    if not names:
+        return
+    prices = batch_fetch_prices(names)
+    for it in items:
+        name = (it.get("market_hash_name") or it.get("name") or "").strip()
+        if name in prices:
+            it["lowest_price"] = prices[name]
+def _try_steam_auto_relogin():
+    from app.services.steam_auth import try_steam_auto_relogin
+    return try_steam_auto_relogin()
+def _read_inventory_snapshot(app_id: int = 730) -> dict:
+    if get_inventory is _STATE_GET_INVENTORY:
+        return get_inventory_snapshot(app_id=app_id)
+    ctx = get_inventory_context(app_id=app_id)
+    items = list(get_inventory() or [])
+    return {
+        "items": [] if ctx.get("mismatch") else items,
+        "updated_at": None,
+        "source": "cache",
+        "has_snapshot": bool(items) and not ctx.get("mismatch"),
+        "account_id": ctx.get("account_id") or "",
+        "steam_id": ctx.get("steam_id") or "",
+        "app_id": int(ctx.get("app_id") or app_id),
+        "session_version": ctx.get("session_version") or "",
+        "mismatch": bool(ctx.get("mismatch")),
+    }
+
+
+def _commit_inventory_live(items: list, context: dict) -> tuple:
+    app_id = int(context.get("app_id") or 730)
+    if set_inventory is _STATE_SET_INVENTORY:
+        applied = set_inventory(items, context=context, source="live")
+        return applied, get_inventory_snapshot(app_id=app_id)
+    current = get_inventory_context(app_id=app_id)
+    if current.get("mismatch") or current.get("cache_key") != context.get("cache_key"):
+        return False, _read_inventory_snapshot(app_id=app_id)
+    set_inventory(items)
+    snap = _read_inventory_snapshot(app_id=app_id)
+    snap["updated_at"] = time.time()
+    return True, snap
+
+
+def _inventory_response(snapshot: dict, *, source: str = "cache", **extra) -> dict:
+    out = {
+        "items": list(snapshot.get("items") or []),
+        "source": source,
+        "updated_at": snapshot.get("updated_at"),
+        "account_id": snapshot.get("account_id") or "",
+        "steam_id": snapshot.get("steam_id") or "",
+        "app_id": int(snapshot.get("app_id") or 730),
+        "session_version": snapshot.get("session_version") or "",
+    }
+    out.update(extra)
+    return out
+
+
+@router.get("/api/inventory")
+def api_inventory(refresh: bool = False):
+    snap = _read_inventory_snapshot(730)
+    if snap.get("mismatch"):
+        return _inventory_response(
+            snap,
+            source="cache",
+            auth_expired=True,
+            auth_status="account_mismatch",
+            error="当前账号与已保存的 Steam 凭证不一致，请重新验证或登录当前账号",
+        )
+    if refresh or not snap.get("has_snapshot"):
+        if not is_steam_background_allowed():
+            return _inventory_response(
+                snap,
+                source="cache",
+                refresh_deferred=True,
+                refresh_reason="购买任务正在处理物品，库存会在本轮结束后的等待阶段同步，请稍后刷新。",
+            )
+        fetch_ctx = get_inventory_context(730)
+        if fetch_ctx.get("mismatch"):
+            return _inventory_response(
+                _read_inventory_snapshot(730),
+                source="cache",
+                auth_expired=True,
+                auth_status="account_mismatch",
+                error="当前账号与已保存的 Steam 凭证不一致，请重新验证或登录当前账号",
+            )
+        ok, items, err = scan_cs2_inventory()
+        if not ok and err and "登录已过期" in err:
+            success, status, msg = _try_steam_auto_relogin()
+            if status in ("busy", "auth_pending", "network_error", "account_changed", "account_mismatch"):
+                return _inventory_response(
+                    _read_inventory_snapshot(730),
+                    source="cache",
+                    auth_status=status,
+                    error=msg,
+                )
+            if success:
+                import time as _time
+                fetch_ctx = get_inventory_context(730)
+                log("auto_relogin: 登录成功，等待 Steam 服务端会话生效 (8s)…", "info", category="steam")
+                _time.sleep(8)
+                ok, items, err = scan_cs2_inventory()
+                if ok:
+                    old = _read_inventory_snapshot(730).get("items") or []
+                    _enrich_inventory_with_steam_prices(items, old)
+                    applied, live_snap = _commit_inventory_live(items, fetch_ctx)
+                    if not applied:
+                        return _inventory_response(
+                            live_snap,
+                            source="cache",
+                            auth_status="account_changed",
+                            error="当前账号已切换，本次库存刷新结果已丢弃",
+                        )
+                    return _inventory_response(live_snap, source="live")
+                if err and "登录已过期" in err:
+                    log("auto_relogin: 首次重试仍过期，再等 7 秒…", "info", category="steam")
+                    _time.sleep(7)
+                    ok, items, err = scan_cs2_inventory()
+                    if ok:
+                        old = _read_inventory_snapshot(730).get("items") or []
+                        _enrich_inventory_with_steam_prices(items, old)
+                        applied, live_snap = _commit_inventory_live(items, fetch_ctx)
+                        if not applied:
+                            return _inventory_response(
+                                live_snap,
+                                source="cache",
+                                auth_status="account_changed",
+                                error="当前账号已切换，本次库存刷新结果已丢弃",
+                            )
+                        return _inventory_response(live_snap, source="live")
+                log(f"auto_relogin: 登录成功但库存获取仍失败: {err}，返回缓存", "warn", category="steam")
+                return _inventory_response(_read_inventory_snapshot(730), source="cache", error=err)
+            out = _inventory_response(
+                _read_inventory_snapshot(730),
+                source="cache",
+                error=msg or err,
+                auth_expired=True,
+                auth_status=status,
+            )
+            if status == "need_2fa":
+                out["auth_expired_reason"] = "need_2fa"
+                out["error"] = "需要二次验证（验证码），请到库存页手动重新登录 Steam"
+            elif status == "no_creds":
+                out["auth_expired_reason"] = "no_creds"
+            return out
+        if not ok:
+            out = _inventory_response(_read_inventory_snapshot(730), source="cache", error=err)
+            if err and ("登录已过期" in err or "未配置" in err):
+                out["auth_expired"] = True
+            return out
+        old = snap.get("items") or []
+        _enrich_inventory_with_steam_prices(items, old)
+        applied, live_snap = _commit_inventory_live(items, fetch_ctx)
+        if not applied:
+            return _inventory_response(
+                live_snap,
+                source="cache",
+                auth_status="account_changed",
+                error="当前账号已切换，本次库存刷新结果已丢弃",
+            )
+        return _inventory_response(live_snap, source="live")
+    return _inventory_response(snap, source="cache")
+@router.get("/api/market-prices")
+def api_market_prices(max_age: int = 0):
+    """统一批量市场价查询接口.
+    一次性查出库存（lowest_price）和持有饰品（current_market_price）所需的全部
+    唯一物品名称，每个名称只发一次 Steam API 请求，然后返回给前端同时刷新两个视图。
+    max_age 秒内已缓存的报价直接复用，只重新请求过期或缺失的名称；0 表示总是刷新。
+    """
+    from app.state import get_purchases
+    from app.services.market_price_cache import get_cached_market_prices
+    inv_items = get_inventory() or []
+    inv_names = {
+        (it.get("market_hash_name") or it.get("name") or "").strip()
+        for it in inv_items if it.get("marketable")
+    }
+    purchases = get_purchases() or []
+    holdings_names = {
+        (p.get("name") or "").strip()
+        for p in purchases
+        if not (p.get("sale_price") is not None and float(p.get("sale_price") or 0) > 0)
+    }
+    all_names = {n for n in (inv_names | holdings_names) if n}
+    if not all_names:
+        return {"prices": {}}
+    if not is_steam_background_allowed():
+        prices, updated_at = get_cached_market_prices(all_names)
+        return {"prices": prices, "source": "cache", "updated_at": updated_at,
+                "refresh_deferred": True,
+                "refresh_reason": "购买筛选进行中，本轮结束后自动刷新市场价。"}
+    if max_age > 0:
+        fresh, _ = get_cached_market_prices(all_names, max_age=max_age)
+    else:
+        fresh = {}
+    stale = {name for name in all_names if name not in fresh}
+    prices = batch_fetch_prices(stale) if stale else {}
+    cached, updated_at = get_cached_market_prices(all_names)
+    combined = {**cached, **prices}
+    result = {"prices": combined, "source": "live" if prices else "cache",
+              "updated_at": updated_at, "cached_count": len(set(cached) - set(prices))}
+    if len(prices) < len(stale):
+        result["error"] = "部分市场价暂未更新，已有报价继续保留，稍后重试。"
+    return result
